@@ -7494,7 +7494,8 @@ textarea:focus {
 }
 
 .composer-notice-privacy {
-  background: var(--accent-yellow);
+  background: #fff7d1;
+  border: 1px solid #f5e39a;
   color: var(--bmf-blue-deep);
   border-radius: var(--radius-sm);
   padding: 6px 10px;
