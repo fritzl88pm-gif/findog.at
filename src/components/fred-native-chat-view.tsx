@@ -2018,6 +2018,19 @@ export default function FredNativeChatView({
               </div>
             ) : null}
           </form>
+          <div className="composer-notice">
+            <p className="composer-notice-privacy">
+              <span aria-hidden="true">❗</span>{" "}
+              <strong>Chats werden nach 24 Stunden automatisch gelöscht.</strong> Bitte die abgabenrechtliche
+              Geheimhaltungspflicht (§ 48a BAO) beachten: keine Namen, Steuernummern oder sonstigen Daten, die
+              Rückschlüsse auf Abgabepflichtige zulassen.
+            </p>
+            <p className="composer-notice-tip">
+              <span aria-hidden="true">💡</span> <strong>Tipp:</strong> Beginne für jeden Fall bzw. Sachverhalt eine
+              neue Unterhaltung. Innerhalb einer Unterhaltung berücksichtigt Fred nur die letzten 20 Fragen und
+              Antworten (QuickFred: 5).
+            </p>
+          </div>
         </div>
         )}
       </div>

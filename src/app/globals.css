@@ -7482,6 +7482,29 @@ textarea:focus {
   margin: 0 auto 12px;
 }
 
+.composer-notice {
+  max-width: 800px;
+  margin: 8px auto 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.composer-notice p {
+  margin: 0;
+}
+
+.composer-notice-privacy {
+  background: var(--accent-yellow);
+  color: var(--bmf-blue-deep);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+
+.composer-notice-tip {
+  color: var(--muted);
+  padding: 4px 10px 0;
+}
+
 .fred-mode-notice {
   display: none;
 }
