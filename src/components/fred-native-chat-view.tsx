@@ -131,6 +131,21 @@ const subscribeToReducedMotion = (onChange: () => void) => {
 const readReducedMotion = () => window.matchMedia(REDUCED_MOTION_QUERY).matches;
 const readNoReducedMotion = () => false;
 
+const COMPOSER_NOTICE_BODY = (
+  <>
+    <p className="composer-notice-privacy">
+      <span aria-hidden="true">❗</span>{" "}
+      <strong>Chats werden nach 24 Stunden automatisch gelöscht.</strong> Bitte die abgabenrechtliche
+      Geheimhaltungspflicht (§ 48a BAO) beachten: keine Namen, Steuernummern oder sonstigen Daten, die
+      Rückschlüsse auf Abgabepflichtige zulassen.
+    </p>
+    <p className="composer-notice-tip">
+      <span aria-hidden="true">💡</span> <strong>Tipp:</strong> Beginne für jeden Fall bzw. Sachverhalt eine
+      neue Unterhaltung. Innerhalb einer Unterhaltung berücksichtigt Fred nur die letzten 20 Fragen und
+      Antworten (QuickFred: 5).
+    </p>
+  </>
+);
 const MAX_IMAGE_UPLOADS = 5;
 const MAX_FILE_UPLOADS = 10;
 const MAX_IMAGE_UPLOAD_BYTES = 10 * 1_024 * 1_024;
@@ -2018,19 +2033,20 @@ export default function FredNativeChatView({
               </div>
             ) : null}
           </form>
-          <div className="composer-notice">
-            <p className="composer-notice-privacy">
-              <span aria-hidden="true">❗</span>{" "}
-              <strong>Chats werden nach 24 Stunden automatisch gelöscht.</strong> Bitte die abgabenrechtliche
-              Geheimhaltungspflicht (§ 48a BAO) beachten: keine Namen, Steuernummern oder sonstigen Daten, die
-              Rückschlüsse auf Abgabepflichtige zulassen.
-            </p>
-            <p className="composer-notice-tip">
-              <span aria-hidden="true">💡</span> <strong>Tipp:</strong> Beginne für jeden Fall bzw. Sachverhalt eine
-              neue Unterhaltung. Innerhalb einer Unterhaltung berücksichtigt Fred nur die letzten 20 Fragen und
-              Antworten (QuickFred: 5).
-            </p>
-          </div>
+          {messages.length === 0 ? (
+            <div className="composer-notice">{COMPOSER_NOTICE_BODY}</div>
+          ) : (
+            <details className="composer-notice composer-notice-collapsed">
+              <summary>
+                <span className="composer-notice-summary-closed">
+                  <span aria-hidden="true">❗</span> Chats werden nach 24 Stunden gelöscht · § 48a BAO beachten ·{" "}
+                  <span aria-hidden="true">💡</span> Tipp ▾
+                </span>
+                <span className="composer-notice-summary-open">Hinweise einklappen ▴</span>
+              </summary>
+              {COMPOSER_NOTICE_BODY}
+            </details>
+          )}
         </div>
         )}
       </div>

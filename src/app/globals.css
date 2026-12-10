@@ -7506,6 +7506,39 @@ textarea:focus {
   padding: 4px 10px 0;
 }
 
+.composer-notice-collapsed > summary {
+  list-style: none;
+  cursor: pointer;
+  background: #fff7d1;
+  border: 1px solid #f5e39a;
+  color: var(--bmf-blue-deep);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-notice-collapsed > summary::-webkit-details-marker {
+  display: none;
+}
+
+.composer-notice-collapsed[open] > summary {
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+  padding: 0 10px 4px;
+}
+
+.composer-notice-summary-open,
+.composer-notice-collapsed[open] .composer-notice-summary-closed {
+  display: none;
+}
+
+.composer-notice-collapsed[open] .composer-notice-summary-open {
+  display: inline;
+}
+
 .fred-mode-notice {
   display: none;
 }
