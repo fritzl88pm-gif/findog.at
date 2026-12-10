@@ -114,6 +114,7 @@ import {
 } from "@/lib/fred/citations";
 import { stripSourceReferenceIds } from "@/lib/fred/execution-sanitize";
 import {
+  FRED_THINKING_TRACE_ENABLED,
   createDeepSeekThinkingTranslator,
   createThinkingCollector,
 } from "@/lib/fred/thinking-trace";
@@ -615,7 +616,7 @@ function buildWebTurnUpstream(
   // Session tokens come from the shared cache. A call WeKnora rejects with an
   // expired or unknown token is retried once with a freshly minted one.
   return {
-    translateThinking: createDeepSeekThinkingTranslator(),
+    translateThinking: FRED_THINKING_TRACE_ENABLED ? createDeepSeekThinkingTranslator() : undefined,
     async mintSession(params) {
       const session = await getFredEmbedSession({
         config: serverConfig(params.channelId),
@@ -1365,7 +1366,7 @@ export async function POST(request: Request) {
           let finalContent = "";
           let researchTrace: FredResearchStep[] = [];
           let executionTrace: FredExecutionStep[] = [];
-          const thinking = isAdvanced
+          const thinking = isAdvanced && FRED_THINKING_TRACE_ENABLED
             ? createThinkingCollector({
               translate: createDeepSeekThinkingTranslator(),
               currentStepId: () => executionTrace[executionTrace.length - 1]?.id,

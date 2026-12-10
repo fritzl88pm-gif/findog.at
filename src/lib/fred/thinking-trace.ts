@@ -23,6 +23,8 @@ export const THINKING_TRANSLATION_TIMEOUT_MS = 20_000;
 /** How long the end of a turn waits for still-running translations before delivering what is ready. */
 export const THINKING_FINAL_GRACE_MS = 3_000;
 export const THINKING_TRANSLATION_MODEL = "deepseek-v4-flash";
+/** The German "Gedankengang" trace is switched off; flip to re-enable both chat paths. */
+export const FRED_THINKING_TRACE_ENABLED = false;
 
 // ── Translation (DeepSeek Flash) ────────────────────────────────────────────
 
