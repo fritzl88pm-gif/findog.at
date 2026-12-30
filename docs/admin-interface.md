@@ -1,7 +1,7 @@
 # Administrationsoberfläche
 
 Die Administration startet mit einer Übersicht ohne eigene Datenabfragen.
-Die sieben Bereiche sind unter Benutzer & Feedback, Inhalte und System gruppiert.
+Die acht Bereiche sind unter Benutzer & Feedback, Inhalte und System gruppiert.
 Ab 1000 px verfügbarer Administrationsbreite erscheint eine interne Seitenleiste;
 bei weniger Platz steht darüber eine aufklappbare Bereichsauswahl. Die globale
 Findog-Navigation bleibt erreichbar. Bereichswechsel fokussieren die Überschrift.
@@ -27,6 +27,9 @@ Findog-Navigation bleibt erreichbar. Bereichswechsel fokussieren die Überschrif
   Belegauswertung. Der Beleg-Prompt ist standardmäßig eingeklappt.
 - **Nutzung & Systemstatus:** vorhandene OmniRoute-Zeiträume, Metriken,
   Kostenschätzungen, Routen und Providerzustände in einem einheitlichen Layout.
+- **Winteranimationen** zeigt die Alpenlandschaft als Vorschau. Der Schalter
+  unter **Konto → Administration → System → Winteranimationen** speichert
+  die Einstellung für alle angemeldeten Nutzer.
 
 Benutzer und Dokumenteinstellungen laden erst beim Öffnen ihres Bereichs.
 Lesevorgänge werden bei Bereichswechsel abgebrochen; verspätete Antworten
@@ -44,6 +47,25 @@ Der Administrationsumbau vom 5. September enthält keine API-, Rechte- oder
 Schemaänderung und keine Migration. Der
 Anfrageverlauf stammt weiterhin aus vorhandenen Nachrichten; Audit und
 Provenienz werden unverändert über die bestehenden Endpunkte geführt.
+
+## Winteranimationen
+
+Die Migration `20261230001514_winter_settings.sql` legt eine einzelne Zeile
+in `public.winter_settings` an. Die Effekte sind anfangs ausgeschaltet.
+Nur die Admin-API darf die Einstellung ändern. Sie speichert den Zeitpunkt
+und die ID des letzten bearbeitenden Administrators. Ein erneuter Lauf der
+Migration behält die Einstellung bei.
+
+Die Anwendung liest den Schalter über `GET /api/settings` bei der Anmeldung,
+beim Neuladen und beim Start einer neuen Unterhaltung. Bei einem Lesefehler
+bleiben die Effekte aus. Der Adminbereich meldet Fehler beim Laden oder
+Speichern und bietet einen erneuten Versuch an.
+
+Die Winterlandschaft nutzt den freien Platz unter der Eingabe. Über die
+Pausentaste lässt sich die Bewegung für diese Startansicht anhalten. Nach
+der ersten Frage bleibt nur ein Schneekristall bei Freds Namen. Bei aktivierter
+Bewegungsreduktion bleiben die Wintermotive statisch. Die Dekoration verändert
+weder Nachrichteninhalte noch Quellen, Freigaben oder PDF-Exporte.
 
 ## Lokale Prüfung, 5. September 2026
 

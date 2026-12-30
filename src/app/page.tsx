@@ -93,6 +93,8 @@ import AdminOmniRouteUsage from "@/components/admin-omniroute-usage";
 import DownloadsView from "@/components/downloads-view";
 import BfgNewsletterView from "@/components/bfg-newsletter-view";
 import AdminWorkspace from "@/components/admin-workspace";
+import AdminWinter from "@/components/admin-winter";
+import { WinterScene } from "@/components/winter-scene";
 import AdminDialog from "@/components/admin-dialog";
 import { AdminGuardContext, useAdminEditorGuard, useAdminNavigationGuard } from "@/components/admin-editor-guard";
 import type { AdminArea } from "@/lib/admin-navigation";
@@ -381,9 +383,10 @@ async function fetchTelegramIntegrationPublicState(
   };
 }
 
-async function fetchAdminCapability(accessToken: string): Promise<{ isAdmin: boolean }> {
+async function fetchAppSettings(accessToken: string) {
   const response = await fetch("/api/settings", {
     headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok || typeof payload.isAdmin !== "boolean") {
@@ -393,7 +396,7 @@ async function fetchAdminCapability(accessToken: string): Promise<{ isAdmin: boo
         : "Die Berechtigung konnte nicht geladen werden.",
     );
   }
-  return { isAdmin: payload.isAdmin };
+  return { isAdmin: payload.isAdmin, winterEnabled: payload.winterEnabled === true };
 }
 
 function formatHistoryDate(value: string): string {
@@ -1156,6 +1159,7 @@ export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [isSettingsDialogOpen, setIsSettingsDialogOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [winterEnabled, setWinterEnabled] = useState(false);
   const [adminError, setAdminError] = useState("");
   const [adminNotice, setAdminNotice] = useState("");
   const [adminUsers, setAdminUsers] = useState<AdminUserSummary[]>([]);
@@ -1454,25 +1458,28 @@ export default function Home() {
     if (!accessToken || !user?.id) {
       queueMicrotask(() => {
         setIsAdmin(false);
+        setWinterEnabled(false);
         setAppView((current) => current === "administration" || current === "quiz" ? "chat" : current);
       });
       return;
     }
 
     let isActive = true;
-    void fetchAdminCapability(accessToken)
-      .then((adminCapability) => {
+    void fetchAppSettings(accessToken)
+      .then((settings) => {
         if (!isActive) {
           return;
         }
-        setIsAdmin(adminCapability.isAdmin);
-        if (!adminCapability.isAdmin) {
+        setIsAdmin(settings.isAdmin);
+        setWinterEnabled(settings.winterEnabled);
+        if (!settings.isAdmin) {
           setAppView((current) => current === "administration" || current === "quiz" ? "chat" : current);
         }
       })
       .catch(() => {
         if (isActive) {
           setIsAdmin(false);
+          setWinterEnabled(false);
           setAppView((current) => current === "administration" || current === "quiz" ? "chat" : current);
         }
       });
@@ -1480,7 +1487,7 @@ export default function Home() {
     return () => {
       isActive = false;
     };
-  }, [session?.access_token, user?.id]);
+  }, [session?.access_token, user?.id, fredChatInstance]);
 
   useEffect(() => {
     if (!isSettingsDialogOpen) {
@@ -3248,6 +3255,7 @@ export default function Home() {
       ) : appView === "chat" ? (
         <FredNativeChatView
           key={fredChatInstance}
+          winterEnabled={winterEnabled}
           accessToken={session?.access_token ?? ""}
           conversationId={fredConversationId}
           initialMessages={fredMessages}
@@ -4026,6 +4034,12 @@ export default function Home() {
               <AdminDashboardNews accessToken={session?.access_token ?? ""} />
             ) : adminTab === "bfg-newsletters" ? (
               <AdminBfgNewsletters accessToken={session?.access_token ?? ""} />
+            ) : adminTab === "winter" ? (
+              <AdminWinter
+                accessToken={session?.access_token ?? ""}
+                onChange={setWinterEnabled}
+                preview={<WinterScene preview />}
+              />
             ) : adminTab === "omniroute" ? (
               <AdminOmniRouteUsage accessToken={session?.access_token ?? ""} />
             ) : null}

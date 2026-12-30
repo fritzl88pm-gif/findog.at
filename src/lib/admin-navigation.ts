@@ -21,6 +21,7 @@ export const ADMIN_AREAS = [
   { id: "bfg-newsletters", group: "Inhalte", title: "BFG Newsletter", description: "Datierte Ausgaben anlegen und bearbeiten.", icon: "mail" },
   { id: "scanning", group: "System", title: "Dokumentverarbeitung", description: "Fred-Anhänge, OCR und Belegauswertung konfigurieren.", icon: "scan" },
   { id: "omniroute", group: "System", title: "Nutzung & Systemstatus", description: "OmniRoute-Nutzung, Modelle und Systemzustand prüfen.", icon: "chart" },
+  { id: "winter", group: "System", title: "Winteranimationen", description: "Schneefall zum Chatstart und Schneekristalle bei Freds Antworten.", icon: "snowflake" },
 ] as const;
 
 export type AdminArea = "overview" | typeof ADMIN_AREAS[number]["id"];

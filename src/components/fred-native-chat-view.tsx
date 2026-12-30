@@ -18,6 +18,8 @@ import {
 } from "react";
 
 import CopyIconButton, { copyToClipboard } from "@/components/copy-icon-button";
+import { AnswerCrystal, WinterScene } from "@/components/winter-scene";
+import winter from "./winter-scene.module.css";
 import {
   findNearestPrecedingUserMessage,
   MAX_AGENT_FEEDBACK_CHARS,
@@ -166,6 +168,7 @@ function displayFileSize(bytes: number): string {
 
 type FredNativeChatViewProps = {
   accessToken: string;
+  winterEnabled?: boolean;
   conversationId: string;
   initialMessages: FredNativeMessage[];
   externalError?: string;
@@ -465,6 +468,7 @@ const StreamingAssistantPreview = forwardRef<
 
 export default function FredNativeChatView({
   accessToken,
+  winterEnabled = false,
   conversationId,
   initialMessages,
   externalError = "",
@@ -1529,8 +1533,9 @@ export default function FredNativeChatView({
     }
   }
 
+  const winterLanding = winterEnabled && messages.length === 0 && !readOnly;
   return (
-    <section className={`chat-panel ${messages.length === 0 ? "empty-chat" : ""}`} aria-label="Fred">
+    <section className={`chat-panel ${messages.length === 0 ? "empty-chat" : ""}${winterLanding ? ` ${winter.landing}` : ""}`} aria-label="Fred">
       <div className="chat-content-group">
         {readOnly && readOnlyNotice ? (
           <div className="fred-readonly-notice" role="status">
@@ -1580,6 +1585,7 @@ export default function FredNativeChatView({
                     <span className="sender-name">
                       {message.role === "user" ? "Du" : fredAgentName(message.agentKey)}
                     </span>
+                    {winterEnabled && message.role === "assistant" ? <AnswerCrystal /> : null}
                     <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
                   </div>
                   <div className="message-actions">
@@ -1840,6 +1846,7 @@ export default function FredNativeChatView({
                   <img className="message-avatar fred-avatar" src="/fred-avatar.png" alt="" />
                   <div className="message-meta">
                     <span className="sender-name">{fredAgentName(activeAssistant.agentKey)}</span>
+                    {winterEnabled ? <AnswerCrystal pending /> : null}
                     <time dateTime={activeAssistant.createdAt}>{formatTime(activeAssistant.createdAt)}</time>
                   </div>
                 </div>
@@ -2051,6 +2058,7 @@ export default function FredNativeChatView({
         )}
       </div>
 
+      {winterLanding ? <WinterScene /> : null}
       {reasoningContextMenu ? (
         <div
           ref={reasoningContextMenuRef}

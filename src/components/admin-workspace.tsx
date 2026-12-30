@@ -13,6 +13,9 @@ function AreaIcon({ name }: { name: string }) {
     mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></>,
     scan: <><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 8h10M7 12h10M7 16h6"/></>,
     chart: <><path d="M3 3v18h18M7 16v-5M12 16V7M17 16v-8"/></>,
+    snowflake: [0, 60, 120, 180, 240, 300].map((angle) => (
+      <path key={angle} transform={`rotate(${angle} 12 12)`} d="M12 12V2M9 4l3 3 3-3"/>
+    )),
   };
   return <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }

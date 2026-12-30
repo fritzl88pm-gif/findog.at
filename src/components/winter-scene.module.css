@@ -1,0 +1,218 @@
+/* Use only the space left by Fred and the growing composer for the scenery. */
+.landing {
+  container: winter-panel / size;
+}
+
+.landing::before {
+  content: "";
+}
+
+.landing::before,
+.scene {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.landing > :global(.chat-content-group) {
+  position: relative;
+  z-index: 1;
+}
+
+.landing :global(.transcript) {
+  background: transparent;
+}
+
+.preview,
+.sky,
+.snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sky {
+  background:
+    radial-gradient(ellipse at 50% 56%, var(--bg-app) 8%, transparent 68%),
+    linear-gradient(var(--bg-app), #d7ecf8 22%, #dfedf6 70%, #f9f6ec);
+}
+
+.terrain {
+  position: relative;
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.panorama {
+  position: absolute;
+  inset: auto 0 0;
+  height: min(100%, 32cqw, 360px);
+  background: radial-gradient(ellipse at 61% 45%, #ffe1ad, transparent 39%);
+}
+
+.panorama::before {
+  content: "";
+  position: absolute;
+  left: 61%;
+  top: 37%;
+  transform: translate(-50%, -50%);
+  height: 33%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: linear-gradient(#fff9d6, #ffd594);
+  box-shadow: 0 0 32px #ffcd7b;
+}
+
+.panorama > svg {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+}
+
+.peaks {
+  width: 100%;
+}
+
+.lift {
+  left: 0;
+  mask-image: linear-gradient(to left, transparent, black 12%);
+}
+
+.village {
+  right: 0;
+  mask-image: linear-gradient(to right, transparent, black 20%);
+}
+
+.car {
+  offset-path: path("M0 16Q212 116 424 132");
+  offset-anchor: 0 0;
+  offset-rotate: 0deg;
+  offset-distance: 68%;
+}
+
+.smoke {
+  transform-origin: 211px 78px;
+  opacity: 0;
+}
+
+.snow {
+  container-type: size;
+  mask-image: radial-gradient(ellipse 42% 34% at 50% 53%, transparent 55%, #000);
+}
+
+.snow i {
+  position: absolute;
+  display: block;
+  top: -25px;
+  color: #7aafcd;
+  opacity: .76;
+}
+
+.snow i:empty {
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #7bb0ca44;
+}
+
+.snow i:nth-child(3n) { opacity: .36; }
+.snow i:nth-child(5n) { color: white; }
+
+.pause {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 16px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: #ffffffcf;
+  color: var(--bmf-blue);
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+}
+
+.pause:hover {
+  background: white;
+  border-color: var(--border-hover);
+}
+
+.crystal,
+.thinking {
+  display: inline-flex;
+  color: var(--bmf-blue);
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pause { display: grid; }
+  .snow i {
+    animation-name: fall;
+    animation-iteration-count: infinite;
+    animation-timing-function: linear;
+  }
+  .car { animation: ride 20s cubic-bezier(.36,.14,.64,.86) -12s infinite alternate; }
+  .smoke { animation: rise 6s ease-out infinite; }
+  .thinking { animation: turn 6s linear infinite; }
+  .crystal { animation: glint 1.1s ease-out; }
+  .scene[data-paused="true"] * { animation-play-state: paused; }
+}
+
+@container (max-width: 600px) {
+  .snow i:nth-child(even) { display: none; }
+  .peaks { width: 124%; left: -12%; }
+}
+
+@container winter-panel (max-height: 735px) {
+  .scene { flex-grow: 1.65; }
+  .landing > :global(.chat-content-group) { padding-block: 14px; }
+}
+
+@container winter-panel (max-height: 600px) and (max-width: 480px) {
+  .landing :global(.empty-state) { padding-inline: 8px 36px; }
+}
+
+@container winter-panel (max-height: 520px) {
+  .pause, .snow, .terrain { display: none; }
+}
+
+@container (max-height: 32px) {
+  .panorama { display: none; }
+}
+
+@media print {
+  .scene, .crystal, .thinking, .landing::before { display: none; }
+}
+
+@keyframes fall {
+  0% { transform: translate(0, 0) rotate(0); }
+  28% { transform: translate(var(--drift), 28cqh) rotate(65deg); }
+  62% { transform: translate(calc(-1 * var(--drift)), 62cqh) rotate(135deg); }
+  100% { transform: translate(var(--drift), calc(100cqh + 30px)) rotate(240deg); }
+}
+
+@keyframes ride {
+  from { offset-distance: 8%; }
+  to { offset-distance: 91%; }
+}
+
+@keyframes rise {
+  0% { transform: scale(.5); opacity: .95; }
+  45% { transform: translate(9px, -31px) scale(1.35); opacity: .7; }
+  100% { transform: translate(32px, -58px) scale(2.2); opacity: 0; }
+}
+
+@keyframes turn {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes glint {
+  0% { transform: rotate(-90deg) scale(.5); opacity: 0; }
+  48% { transform: rotate(12deg) scale(1.22); color: #65bada; }
+  100% { transform: rotate(0) scale(1); }
+}

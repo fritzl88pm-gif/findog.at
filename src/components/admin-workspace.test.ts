@@ -7,6 +7,7 @@ import AdminDownloads from "./admin-downloads";
 import AdminBfgNewsletters from "./admin-bfg-newsletters";
 import AdminDashboardNews from "./admin-dashboard-news";
 import AdminFeedbackView from "./admin-feedback-view";
+import AdminWinter from "./admin-winter";
 import { AdminGuardContext, useAdminNavigationGuard } from "./admin-editor-guard";
 import { ADMIN_AREAS, mayLeaveAdminEditor, type AdminArea } from "@/lib/admin-navigation";
 
@@ -50,9 +51,9 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("administration workspace interactions", () => {
-  it("opens all seven areas without fetching overview data, closes the mobile selector and focuses the title", async () => {
+  it("opens all areas without fetching overview data, closes the mobile selector and focuses the title", async () => {
     await render(createElement(Harness));
-    expect(host.querySelectorAll(".admin-area-card")).toHaveLength(7);
+    expect(host.querySelectorAll(".admin-area-card")).toHaveLength(ADMIN_AREAS.length);
     expect(fetchMock).not.toHaveBeenCalled();
     for (const area of ADMIN_AREAS) {
       const selector = host.querySelector(".admin-mobile-navigation") as HTMLDetailsElement;
@@ -63,6 +64,60 @@ describe("administration workspace interactions", () => {
       expect(selector.open).toBe(false);
       expect(host.querySelector('.admin-mobile-navigation [aria-current="page"]')?.textContent).toBe(area.title);
     }
+  });
+
+  it("previews winter while disabled, guards a pending change and applies only confirmed settings", async () => {
+    const onChange = vi.fn();
+    let finishWrite!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => reply({ winterEnabled: false }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finishWrite = resolve; }))
+      .mockImplementationOnce(() => reply({ winterEnabled: true }))
+      .mockImplementationOnce(() => reply({ winterEnabled: false }));
+    await render(createElement(Harness, { initial: "winter" }, createElement(AdminWinter, {
+      accessToken: "fixture", onChange, preview: "Alpenlandschaft",
+    })));
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(host.textContent).toContain("Alpenlandschaft");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/winter", expect.objectContaining({
+      method: "GET", headers: { Authorization: "Bearer fixture" },
+    }));
+    await click(toggle);
+    expect(toggle.disabled).toBe(true);
+    await click(button("Übersicht", ".admin-mobile-navigation button"));
+    expect(window.alert).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/winter", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ winterEnabled: true }),
+      headers: { Authorization: "Bearer fixture", "Content-Type": "application/json" },
+    }));
+    await act(async () => finishWrite(await reply({ error: "Speichern fehlgeschlagen" }, 503)));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Speichern fehlgeschlagen");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(onChange.mock.calls).toEqual([[false]]);
+    await click(button("Erneut speichern"));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await click(toggle);
+    expect(fetchMock.mock.calls.at(-1)?.[1].body).toBe(JSON.stringify({ winterEnabled: false }));
+    expect(onChange.mock.calls).toEqual([[false], [true], [false]]);
+  });
+
+  it("keeps the winter switch unavailable on a failed read and ignores late replies after leaving", async () => {
+    const onChange = vi.fn();
+    let finishRead!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => reply({ winterEnabled: "false" }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRead = resolve; }));
+    await render(createElement(Harness, { initial: "winter" }, createElement(AdminWinter, {
+      accessToken: "fixture", onChange, preview: null,
+    })));
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.disabled).toBe(true);
+    await click(button("Erneut laden"));
+    expect(toggle.disabled).toBe(true);
+    await click(button("Übersicht", ".admin-mobile-navigation button"));
+    expect(fetchMock.mock.calls[1][1].signal.aborted).toBe(true);
+    await act(async () => finishRead(await reply({ winterEnabled: true })));
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("keeps newsletter drafts on canceled navigation, record selection and a failed write; blocks duplicate writes", async () => {
