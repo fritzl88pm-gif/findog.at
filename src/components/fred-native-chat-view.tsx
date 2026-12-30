@@ -18,7 +18,7 @@ import {
 } from "react";
 
 import CopyIconButton, { copyToClipboard } from "@/components/copy-icon-button";
-import { AnswerCrystal, WinterScene } from "@/components/winter-scene";
+import { AnswerCrystal, AnswerWinterScene, WinterScene } from "@/components/winter-scene";
 import winter from "./winter-scene.module.css";
 import {
   findNearestPrecedingUserMessage,
@@ -1726,7 +1726,7 @@ export default function FredNativeChatView({
                   && !(isSending && index === messages.length - 1) ? (
                     <div className="fred-feedback">
                       <div
-                        className="feedback-controls"
+                        className={winterEnabled ? `feedback-controls ${winter.answerFooter}` : "feedback-controls"}
                         aria-label="Fred-Antwort bewerten"
                       >
                         <button
@@ -1765,6 +1765,9 @@ export default function FredNativeChatView({
                             <path d="M7 14V4H4v10h3Zm3-10v11l4 6 1.5-.8-.8-5.2H20v-2.5L18.5 4H10Z" />
                           </svg>
                         </button>
+                        {winterEnabled && !readOnly && message.id !== undefined && index === messages.length - 1
+                          ? <AnswerWinterScene />
+                          : null}
                       </div>
 
                       {feedbackTargetIndex === index ? (

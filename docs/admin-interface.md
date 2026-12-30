@@ -62,9 +62,11 @@ bleiben die Effekte aus. Der Adminbereich meldet Fehler beim Laden oder
 Speichern und bietet einen erneuten Versuch an.
 
 Die Winterlandschaft nutzt den freien Platz unter der Eingabe. Über die
-Pausentaste lässt sich die Bewegung für diese Startansicht anhalten. Nach
-der ersten Frage bleibt nur ein Schneekristall bei Freds Namen. Bei aktivierter
-Bewegungsreduktion bleiben die Wintermotive statisch. Die Dekoration verändert
+Pausentaste lässt sich die Bewegung für diese Startansicht anhalten. Bei Freds
+Antworten erscheint ein Schneekristall neben seinem Namen. Am Fuß der letzten
+gespeicherten Webantwort winkt kurz ein Schneemann, und ein Rotkehlchen landet
+auf seinem Zweig. Die Szene nutzt den freien Platz rechts neben der Bewertung.
+Bei aktivierter Bewegungsreduktion bleiben die Wintermotive statisch. Die Dekoration verändert
 weder Nachrichteninhalte noch Quellen, Freigaben oder PDF-Exporte.
 
 ## Lokale Prüfung, 5. September 2026

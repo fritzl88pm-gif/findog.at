@@ -147,6 +147,48 @@
   width: 15px;
   height: 15px;
   pointer-events: none;
+  user-select: none;
+}
+
+.answerFooter {
+  position: relative;
+}
+
+/* Leave the two 32px buttons, their gap and focus rings clear at every width. */
+.answerScene {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(148px, max(0px, 100% - 86px));
+  height: 42px;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.wave { transform-origin: 62px 26px; }
+.flurry { opacity: 0; }
+
+@keyframes waveHello {
+  0%, 100% { transform: rotate(0); }
+  35% { transform: rotate(24deg); }
+  70% { transform: rotate(-12deg); }
+}
+
+@keyframes land {
+  0% { transform: translate(22px, -10px); opacity: 0; }
+  20% { opacity: 1; }
+  64% { transform: translate(5px, 0); }
+  82% { transform: translate(2px, -4px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes dusting {
+  0% { transform: translateY(0); opacity: 0; }
+  25% { transform: translate(3px, 8px); opacity: 1; }
+  70% { transform: translate(-2px, 22px); opacity: .8; }
+  100% { transform: translate(1px, 32px); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -160,6 +202,9 @@
   .smoke { animation: rise 6s ease-out infinite; }
   .thinking { animation: turn 6s linear infinite; }
   .crystal { animation: glint 1.1s ease-out; }
+  .robin { animation: land 1.3s ease-in-out both; }
+  .wave { animation: waveHello .85s .4s ease-in-out 2; }
+  .flurry { animation: dusting 2.2s linear; }
   .scene[data-paused="true"] * { animation-play-state: paused; }
 }
 
@@ -186,7 +231,7 @@
 }
 
 @media print {
-  .scene, .crystal, .thinking, .landing::before { display: none; }
+  .scene, .crystal, .thinking, .answerScene, .landing::before { display: none; }
 }
 
 @keyframes fall {
