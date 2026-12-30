@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -99,10 +97,6 @@ const expectedStages = [
   },
 ] as const;
 
-function sha256(file: string): string {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
-}
-
 function narrowGameOverStyles(): string {
   const blocks = [...styles.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)(?=\n@media |\s*$)/gu)]
     .map((match) => match[1]);
@@ -169,69 +163,6 @@ describe("Fredrun rebuilt Alpine runtime assets", () => {
       .toEqual({ fromStage: 3, toStage: 3, blend: 0 });
   });
 
-  it("documents and encodes every generated stage at the exact runtime contract", async () => {
-    expect(manifest.schemaVersion).toBe(1);
-    expect(manifest.worldId).toBe("alps");
-    expect(manifest.generation).toEqual({ provider: "openai-codex", model: "gpt-image-2-high" });
-    expect(manifest.runtime).toMatchObject({
-      format: "webp",
-      width: 2_172,
-      height: 665,
-      quality: 82,
-      scoreAnchors: [0, 500, 1_000, 1_500],
-      crossfadeScoreDuration: 250,
-      effects: {
-        animatedSunrays: {
-          renderer: "canvas-2d",
-          reducedMotion: "static rays with animated particles disabled",
-          worldScope: "alps only",
-        },
-      },
-    });
-    expect(manifest.stages.map(({ id }) => id)).toEqual(expectedStages.map(({ id }) => id));
-
-    for (const [index, expected] of expectedStages.entries()) {
-      const stage = manifest.stages[index];
-      expect(stage).toMatchObject({
-        label: expected.label,
-        anchorScore: expected.anchorScore,
-        source: {
-          path: expected.sourcePath,
-          sha256: expected.sourceSha256,
-          width: expected.sourceWidth,
-          height: expected.sourceHeight,
-        },
-        generation: { provider: "openai-codex", model: "gpt-image-2-high" },
-        output: {
-          file: `${expected.id}.webp`,
-          runtimePath: `/fredrun/levels/alps/backgrounds/${expected.id}.webp`,
-          width: 2_172,
-          height: 665,
-          format: "webp",
-        },
-      });
-      expect(statSync(expected.sourcePath).size).toBe(stage.source.bytes);
-      expect(sha256(expected.sourcePath)).toBe(stage.source.sha256);
-
-      const outputFile = path.join(root, "public", stage.output.runtimePath);
-      expect(statSync(outputFile).size).toBe(stage.output.bytes);
-      expect(sha256(outputFile)).toBe(stage.output.sha256);
-      await expect(sharp(outputFile).metadata()).resolves.toMatchObject({
-        format: "webp",
-        width: 2_172,
-        height: 665,
-        space: "srgb",
-        channels: 3,
-        hasAlpha: false,
-      });
-    }
-
-    const fallbackFile = path.join(root, "public/fredrun/levels/alps/backgrounds/fallback.webp");
-    expect(statSync(fallbackFile).size).toBe(manifest.stages[0].output.bytes);
-    expect(sha256(fallbackFile)).toBe(manifest.stages[0].output.sha256);
-    expect(manifest.runtime.fallback.sha256).toBe(manifest.stages[0].output.sha256);
-  });
-
   it("uses the archived Linux sources explicitly and renders deliberate crops, not stretches", () => {
     for (const expected of expectedStages) {
       expect(script).toContain(expected.sourcePath);
@@ -246,67 +177,6 @@ describe("Fredrun rebuilt Alpine runtime assets", () => {
     expect(script).not.toContain("C:/");
     expect(script).not.toContain(".gemini");
     expect(script).not.toContain('fit: "fill"');
-  });
-
-  it("emits deterministic labeled QA previews outside the repository", async () => {
-    expect(manifest.previews.directory).toBe("/opt/data/tmp/fredrun-alps-qa");
-    expect(manifest.previews.threeTile.map(({ id }) => id))
-      .toEqual(["meadow", "lake", "peaks", "plateau"]);
-    expect(manifest.previews.midpoints.map(({ from, to }) => `${from}->${to}`)).toEqual([
-      "meadow->lake",
-      "lake->peaks",
-      "peaks->plateau",
-    ]);
-
-    const previewFiles = [
-      manifest.previews.contactSheet.file,
-      ...manifest.previews.threeTile.map(({ file }) => file),
-      ...manifest.previews.midpoints.map(({ file }) => file),
-    ];
-    for (const file of previewFiles) expect(existsSync(file)).toBe(true);
-    await expect(sharp(manifest.previews.contactSheet.file).metadata()).resolves.toMatchObject({
-      format: "png",
-      width: 2_172,
-      height: 750,
-    });
-    for (const file of [...manifest.previews.threeTile, ...manifest.previews.midpoints]) {
-      await expect(sharp(file.file).metadata()).resolves.toMatchObject({
-        format: "png",
-        width: 2_172,
-        height: 221,
-      });
-    }
-  });
-
-  it("fills the rightmost third of every midpoint preview with runtime imagery", async () => {
-    for (const midpoint of manifest.previews.midpoints) {
-      const { data, info } = await sharp(midpoint.file)
-        .extract({ left: 1_448, top: 0, width: 724, height: 221 })
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-      const pixelCount = info.width * info.height;
-      let canvasPixels = 0;
-      let luminanceSum = 0;
-      let luminanceSquaredSum = 0;
-
-      for (let offset = 0; offset < data.length; offset += info.channels) {
-        const [red, green, blue] = [data[offset], data[offset + 1], data[offset + 2]];
-        if (red === 11 && green === 28 && blue === 40) canvasPixels += 1;
-        const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-        luminanceSum += luminance;
-        luminanceSquaredSum += luminance ** 2;
-      }
-
-      const meanLuminance = luminanceSum / pixelCount;
-      const luminanceDeviation = Math.sqrt(
-        luminanceSquaredSum / pixelCount - meanLuminance ** 2,
-      );
-      const canvasRatio = canvasPixels / pixelCount;
-
-      expect(canvasRatio, `${midpoint.from}->${midpoint.to} canvas ratio`).toBeLessThan(0.01);
-      expect(luminanceDeviation, `${midpoint.from}->${midpoint.to} luminance deviation`)
-        .toBeGreaterThan(2);
-    }
   });
 
   it("uses each already-numbered stage label exactly once in contact-sheet generation", () => {

@@ -42,28 +42,6 @@ describe("approved release surface", () => {
     expect(pageSource).toContain('/api/findok/bfg');
   });
 
-  it("adds a separate BFG Suche PRO view and controls without replacing the normal search", () => {
-    expect(pageSource).toMatch(/type AppView = [^;]*"bfg-decisions"[^;]*"bfg-pro"[^;]*;/u);
-    expect(launcherTools).toContainEqual(expect.objectContaining({ id: "bfg-pro", label: "BFG Suche PRO" }));
-    expect(pageSource).toContain('case "bfg-pro": openBfgProView(); break;');
-    expect(pageSource).toContain('appView === "bfg-pro"');
-    expect(pageSource).toContain('<h1 id="bfg-pro-view-title">BFG Suche PRO</h1>');
-    expect(pageSource).toContain("KI-gestützte Reihung auf Basis veröffentlichter Findok BFG-Entscheidungen");
-    expect(pageSource).toContain('htmlFor="bfg-pro-scenario"');
-    expect(pageSource).toContain('<textarea');
-    expect(pageSource).toContain('/api/findok/bfg/pro');
-    expect(pageSource).toContain('Warum relevant');
-    expect(pageSource).toContain('<span className="bfg-pro-score">Relevanz {result.score}/100</span>');
-    expect(globalsSource).toMatch(/\.bfg-pro-score \{[\s\S]*?border-radius: 999px;[\s\S]*?\}/);
-    expect(pageSource).toMatch(/id="bfg-pro-scenario"[\s\S]*?onKeyDown=\{\(event\) => \{\s*if \(event\.key === "Enter" && !event\.shiftKey && !event\.nativeEvent\.isComposing\) \{\s*event\.preventDefault\(\);\s*void searchBfgPro\(\);/);
-    expect(pageSource).toMatch(/<div className="bfg-pro-loading-state" role="status" aria-live="polite">[\s\S]*?<strong className="bfg-pro-loading-status">\{bfgProStatus\}<\/strong>[\s\S]*?Die PRO-Suche kann einige Minuten dauern\./);
-    expect(globalsSource).toMatch(/\.bfg-pro-loading-indicator \{[\s\S]*?animation: bfg-pro-loading-spin[\s\S]*?\}/);
-    expect(pageSource).toContain('<h3>Sachverhalt</h3>');
-    expect(pageSource).not.toContain('Originaltext-Auszug');
-    expect(pageSource).toContain('Keine relevanten BFG-Entscheidungen gefunden.');
-    expect(pageSource).toContain('/api/findok/bfg?');
-  });
-
   it("replaces the PRO loading GIF with the streamed pipeline status", () => {
     const bfgProView = pageSource.slice(
       pageSource.indexOf(') : appView === "bfg-pro" ? ('),

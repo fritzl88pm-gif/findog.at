@@ -36,6 +36,9 @@ type ParseBoundedMultipartOptions = {
   contentType: string;
   maxBytes: number;
   maxFileAggregateBytes: number;
+  /** Combined limit across all file fields. Defaults to the sum of field limits. */
+  maxTotalFiles?: number;
+  tooManyFilesMessage?: string;
   fileRules: Readonly<Record<string, BoundedMultipartFileRule>>;
   fieldRules: Readonly<Record<string, BoundedMultipartFieldRule>>;
   emptyMessage: string;
@@ -102,6 +105,9 @@ export async function parseBoundedMultipart(
     "maxFileAggregateBytes",
   );
   const maxFiles = sumRuleCounts(options.fileRules, "file maxCount");
+  const maxTotalFiles = options.maxTotalFiles === undefined
+    ? maxFiles
+    : Math.min(maxFiles, positiveSafeInteger(options.maxTotalFiles, "maxTotalFiles"));
   const maxFields = sumRuleCounts(options.fieldRules, "field maxCount");
   const maxFileBytes = largestRuleBytes(options.fileRules, "file maxBytes");
   const maxFieldBytes = largestRuleBytes(options.fieldRules, "field maxBytes");
@@ -134,6 +140,7 @@ export async function parseBoundedMultipart(
   const activeFileStreams = new Set<BusboyFileStream>();
   let requestBytes = 0;
   let aggregateFileBytes = 0;
+  let totalFiles = 0;
   let partIndex = 0;
   let failure: UserVisibleError | undefined;
 
@@ -167,11 +174,17 @@ export async function parseBoundedMultipart(
   parser.on("file", (fieldName, stream, filename, _transferEncoding, mimeType) => {
     const currentPartIndex = partIndex;
     partIndex += 1;
+    totalFiles += 1;
     const rule = options.fileRules[fieldName];
     const nextCount = (fileCounts.get(fieldName) ?? 0) + 1;
-    if (!rule || nextCount > rule.maxCount || failure) {
+    if (!rule || nextCount > rule.maxCount || totalFiles > maxTotalFiles || failure) {
       if (!failure) {
-        fail(new UserVisibleError(rule?.tooManyMessage ?? options.invalidMessage, 400));
+        fail(new UserVisibleError(
+          totalFiles > maxTotalFiles
+            ? options.tooManyFilesMessage ?? rule?.tooManyMessage ?? options.invalidMessage
+            : rule?.tooManyMessage ?? options.invalidMessage,
+          400,
+        ));
       }
       stream.on("error", () => undefined);
       stream.resume();

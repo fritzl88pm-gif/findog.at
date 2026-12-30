@@ -33,6 +33,11 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 
 const SCANNING_INGRESS_TIMEOUT_MS = 120_000;
+const EMPTY_SCANNING_BYTES = new Uint8Array(0);
+
+function dropScanningUploadBytes(uploads: readonly ScanningUpload[]): void {
+  for (const upload of uploads) upload.bytes = EMPTY_SCANNING_BYTES;
+}
 
 const rateLimit = new ScanningRateLimiter({
   maxRequests: SCANNING_RATE_LIMIT_REQUESTS,
@@ -189,6 +194,10 @@ function fileError(error: unknown): string {
 
 export async function POST(request: Request) {
   let admissionLease: HeavyAttachmentRequestLease | undefined;
+  const releaseAdmission = () => {
+    admissionLease?.release();
+    admissionLease = undefined;
+  };
   let ingressDeadline: ReturnType<typeof createDeadline> | undefined;
   try {
     if (request.headers.get("sec-fetch-site")?.toLowerCase() === "cross-site") {
@@ -249,6 +258,8 @@ export async function POST(request: Request) {
             settings.prompt,
             settings.scanningProvider,
           );
+          dropScanningUploadBytes(parsed.uploads);
+          releaseAdmission();
           const completedIds = new Set(parsed.uploads.map((upload) => upload.id));
           const statuses = parsed.statuses.map((status): ScanningFileStatus => (
             completedIds.has(status.id)
@@ -276,13 +287,15 @@ export async function POST(request: Request) {
           try { controller.close(); } catch { /* Client already disconnected. */ }
         } finally {
           request.signal.removeEventListener("abort", onRequestAbort);
-          admissionLease?.release();
+          dropScanningUploadBytes(parsed.uploads);
+          releaseAdmission();
         }
       },
       cancel(reason) {
         lifetime.abort(reason);
         request.signal.removeEventListener("abort", onRequestAbort);
-        admissionLease?.release();
+        dropScanningUploadBytes(parsed.uploads);
+        releaseAdmission();
       },
     });
 
@@ -297,7 +310,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (!request.bodyUsed) void request.body?.cancel(error).catch(() => undefined);
     ingressDeadline?.dispose();
-    admissionLease?.release();
+    releaseAdmission();
     if (error instanceof UserVisibleError) return json({ error: error.message }, error.status);
     return json({ error: "Die Scanning-Anfrage konnte nicht verarbeitet werden." }, 500);
   }

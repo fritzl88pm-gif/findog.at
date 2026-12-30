@@ -5,6 +5,7 @@ import type {
 } from "@/lib/weknora/fred-research";
 import type { FredGeneratedArtifact, FredNativeConversation } from "@/lib/fred-native-stream";
 import type { FredExecutionStep } from "@/lib/fred/execution-trace";
+import type { FredNativeAttachmentUpload } from "@/lib/weknora/fred-native";
 
 /** Attachment metadata for persistence – never carries raw bytes. */
 export interface FredTurnAttachmentMeta {
@@ -58,6 +59,11 @@ export interface FredTurnRequest {
   researchDisplayMode?: "simple" | "advanced";
   /** Attachment metadata for persistence. */
   attachments?: FredTurnAttachmentMeta[];
+  /**
+   * Server-only raw attachment bytes for WeKnora native attachment mode.
+   * Never persisted, logged, or emitted to clients.
+   */
+  nativeAttachments?: FredNativeAttachmentUpload[];
   /**
    * Deterministic event ID for the user's message. Callers that must be
    * idempotent under at-least-once delivery (e.g. the Telegram worker

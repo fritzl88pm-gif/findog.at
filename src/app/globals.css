@@ -2827,6 +2827,11 @@ textarea:focus {
 
 .fred-native-message-options {
   margin-top: 10px;
+  max-height: 132px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 
 .fred-native-option-badge {
@@ -7602,11 +7607,15 @@ textarea:focus {
 
 .attachment-chips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  overflow-x: auto;
+  max-height: 120px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 2px;
   scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 
 .composer-menu-control {

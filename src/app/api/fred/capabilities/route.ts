@@ -52,6 +52,7 @@ export async function GET(request: Request) {
         ? capabilities.imageUpload
         : findogUploadEnabled,
       quickFred: capabilities.quickFred,
+      attachmentMode: settings.fredAttachmentMode,
     });
   } catch (error) {
     if (error instanceof UserVisibleError) return json({ error: error.message }, error.status);

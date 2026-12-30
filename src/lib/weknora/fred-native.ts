@@ -2,6 +2,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { FredEmbedSessionRejectedError, UserVisibleError } from "../errors";
 import {
+  FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE,
+  MAX_ATTACHMENTS,
+  MAX_NATIVE_ATTACHMENT_TOTAL_BYTES,
+} from "../attachments/limits";
+
+export { MAX_NATIVE_ATTACHMENT_TOTAL_BYTES };
+import {
   FRED_EMBED_ORIGIN,
   type FredEmbedServerConfig,
   type FredEmbedSession,
@@ -9,7 +16,6 @@ import {
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
 const MAX_JSON_BYTES = 64 * 1_024;
-export const MAX_NATIVE_ATTACHMENT_TOTAL_BYTES = 35 * 1024 * 1024;
 
 export type FredUpstreamConfig = {
   agentId: string;
@@ -27,13 +33,16 @@ export type FredUpstreamSession = {
 export type FredNativeAttachmentUpload =
   | {
     kind: "image";
+    name: string;
     mimeType: string;
+    sizeBytes: number;
     bytes: Uint8Array;
   }
   | {
     kind: "file";
     name: string;
     sizeBytes: number;
+    mimeType?: string;
     bytes: Uint8Array;
   };
 
@@ -62,6 +71,12 @@ function resolveFredSessionSigningKey(value: string | undefined): string {
 export function assertFredNativeAttachmentTotalSize(
   attachments: readonly FredNativeAttachmentSize[],
 ): void {
+  if (attachments.length > MAX_ATTACHMENTS) {
+    throw new UserVisibleError(
+      `Bitte maximal ${MAX_ATTACHMENTS} Anhänge pro Anfrage verwenden.`,
+      400,
+    );
+  }
   let totalBytes = 0;
   for (const attachment of attachments) {
     const rawByteLength = "bytes" in attachment
@@ -71,10 +86,7 @@ export function assertFredNativeAttachmentTotalSize(
       throw new UserVisibleError("Die Fred-Anhänge sind ungültig.", 400);
     }
     if (rawByteLength > MAX_NATIVE_ATTACHMENT_TOTAL_BYTES - totalBytes) {
-      throw new UserVisibleError(
-        "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
-        413,
-      );
+      throw new UserVisibleError(FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE, 413);
     }
     totalBytes += rawByteLength;
   }
@@ -84,17 +96,26 @@ function nativeAttachmentPayloads(attachments: readonly FredNativeAttachmentUplo
   images?: Array<{ data: string }>;
   attachment_uploads?: Array<{ data: string; file_name: string; file_size: number }>;
 } {
+  if (attachments.length > MAX_ATTACHMENTS) {
+    throw new UserVisibleError(
+      `Bitte maximal ${MAX_ATTACHMENTS} Anhänge pro Anfrage verwenden.`,
+      400,
+    );
+  }
   const images: Array<{ data: string }> = [];
   const attachmentUploads: Array<{ data: string; file_name: string; file_size: number }> = [];
-  for (const attachment of attachments) {
+  const hasMoreThanFiveImages = attachments.filter((attachment) => attachment.kind === "image").length > 5;
+  for (const [index, attachment] of attachments.entries()) {
     const data = Buffer.from(attachment.bytes).toString("base64");
-    if (attachment.kind === "image") {
+    if (attachment.kind === "image" && !hasMoreThanFiveImages) {
       images.push({ data: `data:${attachment.mimeType};base64,${data}` });
     } else {
       attachmentUploads.push({
         data,
-        file_name: attachment.name,
-        file_size: attachment.sizeBytes,
+        file_name: attachment.name || `Anhang-${index + 1}`,
+        file_size: Number.isSafeInteger(attachment.sizeBytes) && attachment.sizeBytes > 0
+          ? attachment.sizeBytes
+          : attachment.bytes.byteLength,
       });
     }
   }

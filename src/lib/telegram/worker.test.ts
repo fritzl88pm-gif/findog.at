@@ -1993,6 +1993,37 @@ describe("processUpdate: document attachments", () => {
     expect(calls[0]?.attachments).toEqual([expect.objectContaining({ kind: "file", name: "test.pdf" })]);
   });
 
+  it("forwards native attachment bytes to FredTurn without persisting them in metadata", async () => {
+    const rpc = fakeRpc();
+    const storage = fakeStorage();
+    const nativeAttachment = {
+      kind: "file" as const,
+      name: "report.pdf",
+      sizeBytes: 1024,
+      bytes: new TextEncoder().encode("%PDF-1.7 native"),
+    };
+    const preprocessor = fakePreprocessor({
+      upstreamQuery: "Bitte prüfen.",
+      metadata: fakeAttachmentMeta,
+      nativeAttachments: [nativeAttachment],
+    });
+    const { executeTurn, calls } = answerTurn();
+    const config = fakeConfig({ rpc, storage, executeTurn, attachmentPreprocessor: preprocessor });
+    const update = makeUpdate({ rawUpdate: docUpdate("report.pdf", "application/pdf", 1024, "Bitte prüfen.") });
+
+    const result = await processUpdate(config, update);
+
+    expect(result.status).toBe("completed");
+    expect(calls[0]?.query).toBe("Bitte prüfen.");
+    expect(calls[0]?.upstreamQuery).toBe("Bitte prüfen.");
+    expect(calls[0]?.nativeAttachments).toEqual([nativeAttachment]);
+    expect(calls[0]?.attachments).toEqual([expect.objectContaining({ kind: "file", name: "test.pdf" })]);
+    expect(JSON.stringify(calls[0]?.attachments)).not.toContain("native");
+    expect(storage.createRequestReceipt).toHaveBeenCalledWith(expect.objectContaining({
+      content: "Bitte prüfen.",
+    }));
+  });
+
   it("uses default German question when caption is absent", async () => {
     const rpc = fakeRpc();
     const storage = fakeStorage();

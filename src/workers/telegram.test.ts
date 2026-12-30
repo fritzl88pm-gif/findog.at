@@ -216,6 +216,27 @@ describe("buildPreprocessorProviders", () => {
     expect(providers.gemini).toBeDefined();
   });
 
+  it("exposes the current fred attachment mode from the worker preprocessor providers", async () => {
+    vi.mocked(getScanningSettings).mockResolvedValue({
+      documentPipeline: "omniroute_luna_only",
+      fredAttachmentMode: "weknora_native",
+      scanningProvider: "omniroute_luna",
+      modelId: "vendor/model",
+      prompt: "prompt",
+      updatedAt: "2026-08-18T00:00:00.000Z",
+      updatedBy: null,
+    });
+    vi.mocked(createConfiguredDocumentProvider).mockReturnValue(vi.fn());
+    const providers = buildPreprocessorProviders(fakeSupabase() as never);
+
+    await expect(providers.getFredAttachmentMode?.()).resolves.toBe("weknora_native");
+    await expect(providers.getSettings?.()).resolves.toMatchObject({
+      fredAttachmentMode: "weknora_native",
+    });
+    expect(getScanningSettings).toHaveBeenCalledTimes(2);
+    vi.mocked(getScanningSettings).mockClear();
+  });
+
   it("reads current scanning settings without caching them at worker startup", async () => {
     vi.mocked(getScanningSettings).mockResolvedValue({
       documentPipeline: "omniroute_luna_only",

@@ -132,15 +132,18 @@ export function buildRpc(supabase: Supabase): JobQueueRpc {
 }
 
 export function buildPreprocessorProviders(supabase: Supabase): AttachmentPreprocessorProviders {
+  const getSettings = () => getScanningSettings(supabase);
   return {
     document: createConfiguredDocumentProvider({
-      getSettings: () => getScanningSettings(supabase),
+      getSettings,
       mineruProvider: (files, options = {}) => processMineruInBatches(files, options),
       omnirouteProvider: (files, options) => extractDocumentsWithConfiguredModel(files, {
         signal: options?.signal,
       }),
     }),
     gemini: (uri, options = {}) => describeImage(uri, options),
+    getSettings,
+    getFredAttachmentMode: async () => (await getSettings()).fredAttachmentMode,
   };
 }
 
@@ -390,7 +393,7 @@ export function buildStorage(supabase: Supabase): WorkerStorage {
   };
 }
 
-function buildTurnUpstream(fetchImpl: typeof fetch): TurnServiceUpstreamDeps {
+export function buildTurnUpstream(fetchImpl: typeof fetch): TurnServiceUpstreamDeps {
   const embedConfig = (params: { channelId: string; publishToken: string; exchangeOrigin: string }) => ({
     channelId: params.channelId,
     publishToken: params.publishToken,
@@ -441,6 +444,17 @@ function buildTurnUpstream(fetchImpl: typeof fetch): TurnServiceUpstreamDeps {
     },
     async openStream(params) {
       const config = embedConfig(params);
+      let allowFileUpload = params.allowFileUpload;
+      let allowImageUpload = params.allowImageUpload;
+      if (allowFileUpload === undefined || allowImageUpload === undefined) {
+        const upstreamConfig = await getFredUpstreamConfig({
+          config,
+          signal: params.signal,
+          fetchImpl,
+        });
+        allowFileUpload ??= upstreamConfig.allowFileUpload;
+        allowImageUpload ??= upstreamConfig.allowImageUpload;
+      }
       const response = await withFredEmbedSession(
         { config, signal: params.signal, fetchImpl, session: embedSession(params) },
         (activeSession) => openFredUpstreamStream({
@@ -450,13 +464,14 @@ function buildTurnUpstream(fetchImpl: typeof fetch): TurnServiceUpstreamDeps {
             agentId: params.agentId,
             knowledgeBaseIds: params.knowledgeBaseIds,
             allowWebSearch: params.webSearchEnabled,
-            allowFileUpload: false,
-            allowImageUpload: false,
+            allowFileUpload,
+            allowImageUpload,
           },
           upstreamSession: { id: params.sessionId, signature: params.sessionSignature },
           visitorId: params.visitorId,
           query: params.query,
           webSearchEnabled: params.webSearchEnabled,
+          ...(params.nativeAttachments ? { nativeAttachments: params.nativeAttachments } : {}),
           signal: params.signal,
           fetchImpl,
         }),

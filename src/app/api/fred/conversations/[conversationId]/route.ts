@@ -20,6 +20,7 @@ import { publicCitedSources, renderCitedAnswer, type CitedAnswer } from "@/lib/f
 import { stripSourceReferenceIds } from "@/lib/fred/execution-sanitize";
 import { sanitizeStoredExecutionTrace } from "@/lib/fred/execution-trace";
 import { parseStoredFredArtifacts } from "@/lib/fred-native-stream";
+import { MAX_ATTACHMENTS } from "@/lib/attachments/limits";
 
 export const runtime = "nodejs";
 
@@ -68,7 +69,7 @@ function verifiedCitationSources(citations: VerifiedBfgCitation[]) {
 
 function attachmentMetadata(value: unknown) {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((candidate) => {
+  return value.slice(0, MAX_ATTACHMENTS).flatMap((candidate) => {
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return [];
     const item = candidate as Record<string, unknown>;
     if (

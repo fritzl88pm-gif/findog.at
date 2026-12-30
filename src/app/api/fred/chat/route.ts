@@ -19,13 +19,15 @@ import {
   fredMultipartRequestByteLimit,
 } from "@/lib/attachments/fred-upload-limits";
 import {
+  FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE,
+  MAX_ATTACHMENTS,
+} from "@/lib/attachments/limits";
+import {
   validateAttachmentBytes,
   attachmentMetadata as buildAttachmentMeta,
   attachmentKindFromMime,
   MAX_FILE_BYTES,
-  MAX_FILE_UPLOADS,
   MAX_IMAGE_BYTES,
-  MAX_IMAGE_UPLOADS,
 } from "@/lib/attachments/validation";
 import { extractDocumentsWithConfiguredModel } from "@/lib/attachments/document-fallback";
 import { createConfiguredDocumentProvider } from "@/lib/attachments/document-pipeline";
@@ -180,6 +182,14 @@ type FindogAttachment = {
   bytes: Uint8Array;
 };
 
+const EMPTY_ATTACHMENT_BYTES = new Uint8Array(0);
+
+function dropAttachmentBytes(attachments: readonly { bytes: Uint8Array }[]): void {
+  for (const attachment of attachments) {
+    attachment.bytes = EMPTY_ATTACHMENT_BYTES;
+  }
+}
+
 const rateLimit = new Map<string, RateLimitEntry>();
 
 
@@ -320,9 +330,12 @@ async function readMultipartRequestBody(
   signal: AbortSignal,
 ): Promise<ParsedFredChatRequest> {
   const maxMultipartBytes = fredMultipartRequestByteLimit(enforceNativeAggregateLimit);
+  const tooLargeMessage = enforceNativeAggregateLimit
+    ? "Die Fred-Anfrage ist zu groß (maximal 35 MB Anhänge)."
+    : "Die Fred-Anfrage ist zu groß.";
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > maxMultipartBytes) {
-    throw new UserVisibleError("Die Fred-Anfrage ist zu groß.", 413);
+    throw new UserVisibleError(tooLargeMessage, 413);
   }
   const contentType = request.headers.get("content-type") ?? "";
   const multipart = await parseBoundedMultipart({
@@ -331,17 +344,19 @@ async function readMultipartRequestBody(
     contentType,
     maxBytes: maxMultipartBytes,
     maxFileAggregateBytes: fredAttachmentAggregateByteLimit(enforceNativeAggregateLimit),
+    maxTotalFiles: MAX_ATTACHMENTS,
+    tooManyFilesMessage: `Bitte maximal ${MAX_ATTACHMENTS} Anhänge pro Anfrage hochladen.`,
     fileRules: {
       image: {
-        maxCount: MAX_IMAGE_UPLOADS,
+        maxCount: MAX_ATTACHMENTS,
         maxBytes: MAX_IMAGE_BYTES,
-        tooManyMessage: "Bitte maximal fünf Bilder pro Anfrage hochladen.",
+        tooManyMessage: `Bitte maximal ${MAX_ATTACHMENTS} Bilder pro Anfrage hochladen.`,
         tooLargeMessage: "Ein Bild darf maximal 10 MB groß sein.",
       },
       attachment: {
-        maxCount: MAX_FILE_UPLOADS,
+        maxCount: MAX_ATTACHMENTS,
         maxBytes: MAX_FILE_BYTES,
-        tooManyMessage: `Bitte maximal ${MAX_FILE_UPLOADS} Dateien pro Anfrage hochladen.`,
+        tooManyMessage: `Bitte maximal ${MAX_ATTACHMENTS} Dateien pro Anfrage hochladen.`,
         tooLargeMessage: "Eine Datei darf maximal 20 MB groß sein.",
       },
     },
@@ -354,9 +369,10 @@ async function readMultipartRequestBody(
     },
     emptyMessage: "Die Fred-Anfrage ist leer.",
     invalidMessage: "Die Fred-Anfrage enthält keine gültigen Formulardaten.",
-    tooLargeMessage: "Die Fred-Anfrage ist zu groß.",
-    fileAggregateTooLargeMessage:
-      "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
+    tooLargeMessage,
+    fileAggregateTooLargeMessage: enforceNativeAggregateLimit
+      ? FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE
+      : "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
   });
   const payload = multipart.fields.find((field) => field.name === "payload")?.value;
   if (payload === undefined) {
@@ -659,13 +675,14 @@ function buildWebTurnUpstream(
             agentId: params.agentId,
             knowledgeBaseIds: params.knowledgeBaseIds,
             allowWebSearch: params.webSearchEnabled,
-            allowFileUpload: false,
-            allowImageUpload: false,
+            allowFileUpload: params.allowFileUpload ?? false,
+            allowImageUpload: params.allowImageUpload ?? false,
           },
           upstreamSession: { id: params.sessionId, signature: params.sessionSignature },
           visitorId: params.visitorId,
           query: params.query,
           webSearchEnabled: params.webSearchEnabled,
+          ...(params.nativeAttachments ? { nativeAttachments: params.nativeAttachments } : {}),
           signal: params.signal,
         }),
       );
@@ -1091,6 +1108,8 @@ export async function POST(request: Request) {
       clearAttachmentHeartbeat();
       deadline.dispose();
       if (onRequestAbort) request.signal.removeEventListener("abort", onRequestAbort);
+      dropAttachmentBytes(body.attachments);
+      releaseAdmission();
     };
     cleanupResources = cleanup;
     const stopAndCancelUpstream = async (reason?: unknown) => {
@@ -1148,6 +1167,7 @@ export async function POST(request: Request) {
             send(controller, { type: "status", label: "Dokumente werden analysiert …" });
           };
           const clearAttachmentStatus = () => {
+            clearAttachmentHeartbeat();
             if (!attachmentStatusPending) return;
             attachmentStatusPending = false;
             send(controller, { type: "status_clear" });
@@ -1155,11 +1175,10 @@ export async function POST(request: Request) {
 
           if (body.attachments.length > 0 && fredAttachmentMode === "weknora_native") {
             sendAttachmentStatus();
+            attachmentHeartbeat = setInterval(sendAttachmentStatus, ATTACHMENT_HEARTBEAT_INTERVAL_MS);
           } else if (body.attachments.length > 0) {
             sendAttachmentStatus();
-            attachmentHeartbeat = setInterval(() => {
-              send(controller, { type: "status", label: "Dokumente werden analysiert …" });
-            }, ATTACHMENT_HEARTBEAT_INTERVAL_MS);
+            attachmentHeartbeat = setInterval(sendAttachmentStatus, ATTACHMENT_HEARTBEAT_INTERVAL_MS);
             try {
               const attachmentInputs = body.attachments.map(attachmentToInput);
               const configuredDocumentProvider = createConfiguredDocumentProvider({
@@ -1185,6 +1204,9 @@ export async function POST(request: Request) {
                 },
               );
               upstreamQuery = combined;
+              dropAttachmentBytes(attachmentInputs);
+              dropAttachmentBytes(body.attachments);
+              releaseAdmission();
             } catch (error) {
               lastTerminalStatus = "failed";
               recordRun({
@@ -1345,6 +1367,8 @@ export async function POST(request: Request) {
           streamStarted = true;
           requestFailurePhase = "streaming";
           recordRun({ status: "streaming" });
+          dropAttachmentBytes(body.attachments);
+          releaseAdmission();
           const decoder = new TextDecoder();
           let upstreamMsgId = "";
           let stopRequested = false;
@@ -1470,6 +1494,7 @@ export async function POST(request: Request) {
             // Track upstream complete event for EOF detection
             if (isUpstreamCompleteEvent(parsed)) {
               sawCompleteEvent = true;
+              clearAttachmentStatus();
               finalContent = upstreamFinalContent(parsed) || finalContent;
               if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
                 const envelopeId = (parsed as Record<string, unknown>).id;
@@ -1730,6 +1755,7 @@ export async function POST(request: Request) {
           try { controller.close(); } catch { /* already closed */ }
         } finally {
           acceptingCitationUpdates = false;
+          dropAttachmentBytes(body.attachments);
           cleanup();
           releaseAdmission();
         }
@@ -1773,7 +1799,10 @@ export async function POST(request: Request) {
     ingressDeadline = undefined;
     // No downstream work can use these bytes after setup failed. Drop the
     // contiguous buffers before any best-effort audit write can stall.
-    retainedAttachments?.splice(0);
+    if (retainedAttachments) {
+      dropAttachmentBytes(retainedAttachments);
+      retainedAttachments.splice(0);
+    }
     releaseAdmission();
     cleanupResources?.();
     lifetimeAbort?.abort(error);

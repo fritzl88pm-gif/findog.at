@@ -69,6 +69,13 @@ import {
   fredAgentName,
   type FredAgentKey,
 } from "@/lib/weknora/fred-agent";
+import {
+  FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE,
+  MAX_ATTACHMENTS,
+  MAX_FILE_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_NATIVE_ATTACHMENT_TOTAL_BYTES,
+} from "@/lib/attachments/limits";
 
 export type FredNativeMessage = {
   id?: number;
@@ -99,6 +106,8 @@ type FredCapabilities = {
   imageUpload: boolean;
   quickFred: boolean;
 };
+
+type FredAttachmentMode = "findog_preprocess" | "weknora_native" | null;
 
 type ReasoningCategoryOption = {
   id: string;
@@ -148,10 +157,6 @@ const COMPOSER_NOTICE_BODY = (
     </p>
   </>
 );
-const MAX_IMAGE_UPLOADS = 5;
-const MAX_FILE_UPLOADS = 10;
-const MAX_IMAGE_UPLOAD_BYTES = 10 * 1_024 * 1_024;
-const MAX_FILE_UPLOAD_BYTES = 20 * 1_024 * 1_024;
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const FILE_EXTENSIONS = new Set([
   ".pdf", ".doc", ".docx", ".txt", ".md", ".csv", ".xlsx", ".xls", ".ppt", ".pptx",
@@ -491,6 +496,7 @@ export default function FredNativeChatView({
     imageUpload: false,
     quickFred: false,
   });
+  const [attachmentMode, setAttachmentMode] = useState<FredAttachmentMode>(null);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [quickFredEnabled, setQuickFredEnabled] = useState(
     conversationId !== "" && initialMessages[0]?.agentKey === "quickfred",
@@ -559,6 +565,7 @@ export default function FredNativeChatView({
   );
   const welcomeImage = resolveWelcomeImage(chosenWelcomeImage, prefersReducedMotion);
   const activeConversationIdRef = useRef(conversationId);
+  const conversationGenerationRef = useRef(0);
   const shareStatusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const shareInFlightRef = useRef<Set<number>>(new Set());
@@ -590,6 +597,7 @@ export default function FredNativeChatView({
     abortControllerRef.current = null;
     streamingPreviewRef.current?.cancel();
     followStreamGrowthRef.current = true;
+    conversationGenerationRef.current += 1;
     activeConversationIdRef.current = conversationId;
     setMessages(initialMessages);
     setActiveAssistant(null);
@@ -710,6 +718,11 @@ export default function FredNativeChatView({
         imageUpload: value.imageUpload === true,
         quickFred: value.quickFred === true,
       });
+      setAttachmentMode(
+        value.attachmentMode === "weknora_native" || value.attachmentMode === "findog_preprocess"
+          ? value.attachmentMode
+          : null,
+      );
       if (value.webSearch !== true) setWebSearchEnabled(false);
       if (value.quickFred !== true && !activeConversationIdRef.current) {
         setQuickFredEnabled(false);
@@ -766,6 +779,13 @@ export default function FredNativeChatView({
     const query = options.query.trim();
     if (readOnly || !query || isSending || !accessToken || abortControllerRef.current) return;
 
+    const requestConversationGeneration = conversationGenerationRef.current;
+    const attachmentsBytes = [...options.images, ...options.files]
+      .reduce((sum, file) => sum + file.size, 0);
+    if (attachmentMode === "weknora_native" && attachmentsBytes > MAX_NATIVE_ATTACHMENT_TOTAL_BYTES) {
+      setError(FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE);
+      return;
+    }
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const agentKey: FredAgentKey = conversationAgentKey
@@ -800,6 +820,7 @@ export default function FredNativeChatView({
       })),
     ];
     userMessage.webSearchEnabled = options.webSearchEnabled;
+    const messagesBeforeQuery = options.messagesBeforeQuery ?? messages;
     const baseMessages = [...(options.messagesBeforeQuery ?? messages), userMessage];
     setMessages(baseMessages);
     setActiveAssistant(assistantMessage);
@@ -818,6 +839,7 @@ export default function FredNativeChatView({
     let executionTrace: FredExecutionStep[] = [];
     let sourceReferences: FredSourceReference[] = [];
     let receivedFinal = false;
+    let receivedConversation = false;
     try {
       const requestPayload = {
         query,
@@ -859,10 +881,12 @@ export default function FredNativeChatView({
       let buffer = "";
 
       const processLine = (line: string) => {
+        if (conversationGenerationRef.current !== requestConversationGeneration) return;
         const streamEvent = parseFredNativeStreamLine(line);
         if (!streamEvent) return;
         if (streamEvent.type === "error") throw new Error(streamEvent.error);
         if (streamEvent.type === "conversation") {
+          receivedConversation = true;
           activeConversationIdRef.current = streamEvent.conversation.id;
           setConversationAgentKey(streamEvent.conversation.agentKey);
           setQuickFredEnabled(streamEvent.conversation.agentKey === "quickfred");
@@ -918,6 +942,7 @@ export default function FredNativeChatView({
         executionTrace = streamEvent.executionTrace ?? executionTrace;
         sourceReferences = streamEvent.sourceReferences ?? sourceReferences;
         receivedFinal = true;
+        receivedConversation = true;
         activeConversationIdRef.current = streamEvent.conversation.id;
         setConversationAgentKey(streamEvent.conversation.agentKey);
         setQuickFredEnabled(streamEvent.conversation.agentKey === "quickfred");
@@ -958,12 +983,23 @@ export default function FredNativeChatView({
         throw new Error(`Der ${agentName}-Antwortstream wurde ohne Abschluss beendet.`);
       }
     } catch (sendError) {
-      if (!controller.signal.aborted) {
+      const sameConversation = conversationGenerationRef.current === requestConversationGeneration;
+      const restoreDraft = options.clearDraft && !receivedConversation && sameConversation;
+      if (sameConversation && !controller.signal.aborted) {
         setError(sendError instanceof Error
           ? sendError.message
           : `${agentName} konnte die Anfrage nicht abschließen.`);
       }
-      if (options.rollbackMessages) {
+      if (restoreDraft) {
+        setComposer((current) => current === "" ? query : current);
+        setSelectedImages((current) => [...attachedImages, ...current]);
+        setSelectedFiles((current) => [...attachedFiles, ...current]);
+        setMessages(messagesBeforeQuery);
+      } else if (!sameConversation) {
+        // The conversation switch effect already reset the draft and transcript.
+      } else if (!receivedConversation && !options.rollbackMessages) {
+        setMessages(messagesBeforeQuery);
+      } else if (options.rollbackMessages) {
         setMessages(options.rollbackMessages);
       } else if (hasAnswerContent || (
         executionTrace.length > 0 || researchTrace.length > 0 || sourceReferences.length > 0
@@ -979,8 +1015,10 @@ export default function FredNativeChatView({
           },
         ]);
       }
-      streamingPreviewRef.current?.flush();
-      setActiveAssistant(null);
+      if (sameConversation) {
+        streamingPreviewRef.current?.flush();
+        setActiveAssistant(null);
+      }
     } finally {
       if (abortControllerRef.current === controller) abortControllerRef.current = null;
       setIsSending(false);
@@ -1112,22 +1150,38 @@ export default function FredNativeChatView({
     }
   }
 
+  function attachmentSelectionError(images: File[], files: File[]): string | null {
+    if (images.length + files.length > MAX_ATTACHMENTS) {
+      return `Bitte maximal ${MAX_ATTACHMENTS} Anhänge pro Anfrage auswählen.`;
+    }
+    if (
+      attachmentMode === "weknora_native"
+      && [...images, ...files].reduce((sum, file) => sum + file.size, 0)
+        > MAX_NATIVE_ATTACHMENT_TOTAL_BYTES
+    ) {
+      return FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE;
+    }
+    return null;
+  }
+
   function addImageFiles(files: File[]) {
     if (files.length === 0) return;
-    if (selectedImages.length + files.length > MAX_IMAGE_UPLOADS) {
-      setError("Bitte maximal fünf Bilder pro Anfrage auswählen.");
-      return;
-    }
     if (files.some((file) => !IMAGE_MIME_TYPES.has(file.type))) {
       setError("Erlaubt sind JPEG-, PNG-, GIF- und WebP-Bilder.");
       return;
     }
-    if (files.some((file) => file.size < 1 || file.size > MAX_IMAGE_UPLOAD_BYTES)) {
+    if (files.some((file) => file.size < 1 || file.size > MAX_IMAGE_BYTES)) {
       setError("Ein Bild darf nicht leer und maximal 10 MB groß sein.");
       return;
     }
+    const nextImages = [...selectedImages, ...files];
+    const selectionError = attachmentSelectionError(nextImages, selectedFiles);
+    if (selectionError) {
+      setError(selectionError);
+      return;
+    }
     setError("");
-    setSelectedImages((current) => [...current, ...files]);
+    setSelectedImages(nextImages);
   }
 
   function addImages(event: ChangeEvent<HTMLInputElement>) {
@@ -1141,20 +1195,22 @@ export default function FredNativeChatView({
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     setIsAttachmentMenuOpen(false);
-    if (selectedFiles.length + files.length > MAX_FILE_UPLOADS) {
-      setError(`Bitte maximal ${MAX_FILE_UPLOADS} Dateien pro Anfrage auswählen.`);
-      return;
-    }
     if (files.some((file) => !FILE_EXTENSIONS.has(fileExtension(file.name)))) {
       setError("Erlaubt sind PDF-, Word-, Text-, Markdown-, CSV-, Excel- und PowerPoint-Dateien.");
       return;
     }
-    if (files.some((file) => file.size < 1 || file.size > MAX_FILE_UPLOAD_BYTES)) {
+    if (files.some((file) => file.size < 1 || file.size > MAX_FILE_BYTES)) {
       setError("Eine Datei darf nicht leer und maximal 20 MB groß sein.");
       return;
     }
+    const nextFiles = [...selectedFiles, ...files];
+    const selectionError = attachmentSelectionError(selectedImages, nextFiles);
+    if (selectionError) {
+      setError(selectionError);
+      return;
+    }
     setError("");
-    setSelectedFiles((current) => [...current, ...files]);
+    setSelectedFiles(nextFiles);
   }
 
   function handleComposerPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -1936,13 +1992,13 @@ export default function FredNativeChatView({
                       {capabilities.imageUpload ? (
                         <button type="button" role="menuitem" onClick={() => imageInputRef.current?.click()}>
                           <span>Bild anhängen</span>
-                          <small className="attachment-menu-limit">max. {MAX_IMAGE_UPLOADS} · je 10 MB</small>
+                          <small className="attachment-menu-limit">max. {MAX_ATTACHMENTS} Anhänge · je 10 MB</small>
                         </button>
                       ) : null}
                       {capabilities.fileUpload ? (
                         <button type="button" role="menuitem" onClick={() => fileInputRef.current?.click()}>
                           <span>Datei anhängen</span>
-                          <small className="attachment-menu-limit">max. {MAX_FILE_UPLOADS} · je 20 MB</small>
+                          <small className="attachment-menu-limit">max. {MAX_ATTACHMENTS} Anhänge · je 20 MB</small>
                         </button>
                       ) : null}
                     </div>

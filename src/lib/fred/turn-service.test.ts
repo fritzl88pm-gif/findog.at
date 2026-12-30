@@ -1704,3 +1704,188 @@ describe("executeFredTurn Fred-Fallback", () => {
     });
   });
 });
+
+describe("native attachments", () => {
+  const nativeAttachment = {
+    kind: "file" as const,
+    name: "beleg.pdf",
+    sizeBytes: 4,
+    bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+  };
+  const attachmentMeta = {
+    kind: "file" as const,
+    name: "beleg.pdf",
+    mime_type: "application/pdf",
+    size_bytes: 4,
+    sha256: "0".repeat(64),
+  };
+
+  it("forwards native attachments to openStream and keeps them server-only", async () => {
+    const upstream = makeUpstreamDeps();
+    const persistence = makePersistenceDeps();
+    const { events } = await collectEvents(executeFredTurn(
+      baseRequest({
+        query: "Bitte prüfen",
+        attachments: [attachmentMeta],
+        nativeAttachments: [nativeAttachment],
+      }),
+      upstream,
+      persistence,
+      makeConfigDeps(),
+    ));
+
+    expect(upstream.openStream).toHaveBeenCalledWith(expect.objectContaining({
+      query: "Bitte prüfen",
+      nativeAttachments: [nativeAttachment],
+      allowFileUpload: true,
+      allowImageUpload: true,
+    }));
+    expect(persistence.recordEvent).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      content: "Bitte prüfen",
+      attachments: [attachmentMeta],
+    }));
+    expect(persistence.recordEvent).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      attachments: [],
+    }));
+    expect(JSON.stringify(events)).not.toContain("beleg.pdf");
+    expect(JSON.stringify(events)).not.toContain("nativeAttachments");
+  });
+
+  it("fails with a clear German message when the primary channel disallows the needed upload type", async () => {
+    const upstream = makeUpstreamDeps({
+      fetchUpstreamConfig: vi.fn().mockResolvedValue({
+        agentId: "agent-1",
+        knowledgeBaseIds: ["kb-1"],
+        allowWebSearch: false,
+        allowFileUpload: false,
+        allowImageUpload: false,
+      }),
+    });
+    const persistence = makePersistenceDeps();
+    const events: FredTurnEvent[] = [];
+    await expect((async () => {
+      for await (const event of executeFredTurn(
+        baseRequest({ query: "Bitte prüfen", nativeAttachments: [nativeAttachment] }),
+        upstream,
+        persistence,
+        makeConfigDeps(),
+      )) events.push(event);
+    })()).rejects.toMatchObject({ status: 400 });
+
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      error: "Datei-Upload ist für Fred derzeit nicht freigeschaltet.",
+    });
+    expect(upstream.openStream).not.toHaveBeenCalled();
+    expect(persistence.recordEvent).not.toHaveBeenCalled();
+  });
+
+  it("passes the same native attachments to the fallback agent", async () => {
+    const fallbackChannel = "fred-fallback-channel";
+    const refusal = "Sorry, this request was blocked by the content safety policy. Please try rephrasing your question.";
+    const upstream = makeUpstreamDeps({
+      fetchUpstreamConfig: vi.fn().mockImplementation(async ({ channelId: c }: { channelId: string }) => ({
+        agentId: c === fallbackChannel ? "agent-fallback" : "agent-1",
+        knowledgeBaseIds: ["kb-1"],
+        allowWebSearch: false,
+        allowFileUpload: true,
+        allowImageUpload: true,
+      })),
+      createSession: vi.fn().mockImplementation(async ({ channelId: c }: { channelId: string }) => ({
+        id: c === fallbackChannel ? "session-fallback" : "session-1",
+        signature: "session-signature",
+      })),
+      openStream: vi.fn().mockImplementation(async (params: { channelId: string }) => (
+        params.channelId === fallbackChannel
+          ? sseStream([
+            { response_type: "agent_query", assistant_message_id: "answer-fallback" },
+            { response_type: "answer", content: "Ersatzantwort", done: true },
+            { response_type: "complete", data: {} },
+          ])
+          : sseStream([
+            { response_type: "agent_query", assistant_message_id: "answer-primary" },
+            { response_type: "answer", content: refusal, done: true },
+            { response_type: "complete", data: {} },
+          ])
+      )),
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const config = makeConfigDeps({
+      readFredFallbackConfig: vi.fn().mockReturnValue({
+        channelId: fallbackChannel,
+        publishToken: "em_fallback_publish_token_fixture_1",
+        exchangeOrigin: "https://findog.at",
+        expectedAgentId: "agent-fallback",
+      }),
+    });
+    try {
+      const { events } = await collectEvents(executeFredTurn(
+        baseRequest({ query: "Bitte prüfen", nativeAttachments: [nativeAttachment] }),
+        upstream,
+        makePersistenceDeps(),
+        config,
+      ));
+      expect(events.some((event) => event.type === "final")).toBe(true);
+      expect(upstream.openStream).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(upstream.openStream).mock.calls[0][0]).toMatchObject({
+        nativeAttachments: [nativeAttachment],
+      });
+      expect(vi.mocked(upstream.openStream).mock.calls[1][0]).toMatchObject({
+        channelId: fallbackChannel,
+        nativeAttachments: [nativeAttachment],
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("does not use the fallback when its channel disallows the needed upload type", async () => {
+    const fallbackChannel = "fred-fallback-channel";
+    const refusal = "Sorry, this request was blocked by the content safety policy. Please try rephrasing your question.";
+    const upstream = makeUpstreamDeps({
+      fetchUpstreamConfig: vi.fn().mockImplementation(async ({ channelId: c }: { channelId: string }) => ({
+        agentId: c === fallbackChannel ? "agent-fallback" : "agent-1",
+        knowledgeBaseIds: ["kb-1"],
+        allowWebSearch: false,
+        allowFileUpload: c !== fallbackChannel,
+        allowImageUpload: false,
+      })),
+      createSession: vi.fn().mockImplementation(async ({ channelId: c }: { channelId: string }) => ({
+        id: c === fallbackChannel ? "session-fallback" : "session-1",
+        signature: "session-signature",
+      })),
+      openStream: vi.fn().mockImplementation(async () => sseStream([
+        { response_type: "agent_query", assistant_message_id: "answer-primary" },
+        { response_type: "answer", content: refusal, done: true },
+        { response_type: "complete", data: {} },
+      ])),
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const config = makeConfigDeps({
+      readFredFallbackConfig: vi.fn().mockReturnValue({
+        channelId: fallbackChannel,
+        publishToken: "em_fallback_publish_token_fixture_1",
+        exchangeOrigin: "https://findog.at",
+        expectedAgentId: "agent-fallback",
+      }),
+    });
+    try {
+      const outcome = await collectEvents(executeFredTurn(
+        baseRequest({ query: "Bitte prüfen", nativeAttachments: [nativeAttachment] }),
+        upstream,
+        makePersistenceDeps(),
+        config,
+      )).then((value) => ({ value }), (error: unknown) => ({ error }));
+      expect(outcome).toHaveProperty("error");
+      expect(upstream.openStream).toHaveBeenCalledTimes(1);
+      expect(upstream.openStream).not.toHaveBeenCalledWith(expect.objectContaining({
+        channelId: fallbackChannel,
+      }));
+      expect(upstream.createSession).not.toHaveBeenCalledWith(expect.objectContaining({
+        channelId: fallbackChannel,
+      }));
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});

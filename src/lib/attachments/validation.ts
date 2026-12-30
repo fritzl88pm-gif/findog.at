@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { UserVisibleError } from "@/lib/errors";
+import { MAX_ATTACHMENTS, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "./limits";
 import type { AttachmentKind } from "./context";
 
-// ── Constants ────────────────────────────────────────────────────────────────
+export { MAX_ATTACHMENTS, MAX_FILE_BYTES, MAX_IMAGE_BYTES };
 
-export const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MiB
-export const MAX_FILE_UPLOADS = 10;
-export const MAX_IMAGE_UPLOADS = 5;
+// ── Constants ────────────────────────────────────────────────────────────────
 
 export const FILE_MIME_BY_EXTENSION: Record<string, string> = {
   ".pdf": "application/pdf",

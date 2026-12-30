@@ -8,6 +8,12 @@ import {
 } from "@/lib/attachments/validation";
 import { UserVisibleError } from "@/lib/errors";
 import type { DocumentProvider, GeminiProvider } from "@/lib/attachments/context";
+import {
+  DEFAULT_FRED_ATTACHMENT_MODE,
+  type FredAttachmentMode,
+  type ScanningSettingsRecord,
+} from "@/lib/scanning/settings";
+import type { FredNativeAttachmentUpload } from "@/lib/weknora/fred-native";
 
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024; // 20 MiB
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MiB
@@ -39,6 +45,16 @@ function filenameWithMimeExtension(fileName: string | undefined, mimeType: strin
 export interface AttachmentPreprocessorProviders {
   document: DocumentProvider;
   gemini: GeminiProvider;
+  getSettings?: () => Promise<Pick<ScanningSettingsRecord, "fredAttachmentMode">>;
+  getFredAttachmentMode?: () => Promise<FredAttachmentMode>;
+}
+
+async function resolveFredAttachmentMode(
+  providers: AttachmentPreprocessorProviders,
+): Promise<FredAttachmentMode> {
+  if (providers.getFredAttachmentMode) return providers.getFredAttachmentMode();
+  if (providers.getSettings) return (await providers.getSettings()).fredAttachmentMode;
+  return DEFAULT_FRED_ATTACHMENT_MODE;
 }
 
 /**
@@ -124,11 +140,38 @@ export function createAttachmentPreprocessor(
       bytes,
     });
 
-    // 6. Map to attachment kind for context builder
+    // 6. Build metadata and native upload before choosing the processing mode
+    const meta = attachmentMetadata(validated);
+    const question = caption?.trim() || "Bitte analysiere diesen Anhang.";
+    const attachmentMode = await resolveFredAttachmentMode(providers);
+
+    if (attachmentMode === "weknora_native") {
+      const nativeAttachment: FredNativeAttachmentUpload = validated.kind === "image"
+        ? {
+          kind: "image",
+          name: validated.name,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          bytes: validated.bytes,
+        }
+        : {
+          kind: "file",
+          name: validated.name,
+          sizeBytes: validated.sizeBytes,
+          bytes: validated.bytes,
+        };
+      return {
+        upstreamQuery: question,
+        metadata: meta,
+        nativeAttachment,
+        nativeAttachments: [nativeAttachment],
+      };
+    }
+
+    // 7. Map to attachment kind for context builder
     const attachmentKind = attachmentKindFromMime(validated.mimeType);
 
-    // 7. Build context
-    const question = caption?.trim() || "Bitte analysiere diesen Anhang.";
+    // 8. Build context
     const upstreamQuery = await buildAttachmentContext(
       question,
       [{
@@ -148,9 +191,6 @@ export function createAttachmentPreprocessor(
           : providers.gemini,
       },
     );
-
-    // 8. Build metadata
-    const meta = attachmentMetadata(validated);
 
     return { upstreamQuery, metadata: meta };
   };

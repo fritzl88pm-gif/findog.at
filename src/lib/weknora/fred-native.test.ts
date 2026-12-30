@@ -57,7 +57,7 @@ describe("Fred native WeKnora client", () => {
       expect(error).toBeInstanceOf(UserVisibleError);
       expect((error as UserVisibleError).status).toBe(413);
       expect((error as UserVisibleError).message).toBe(
-        "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
+        "Die Fred-Anhänge sind zusammen zu groß (maximal 35 MB). Bitte reduziere die Gesamtgröße.",
       );
     }
   });
@@ -208,7 +208,13 @@ describe("Fred native WeKnora client", () => {
       signal: new AbortController().signal,
       fetchImpl: streamFetch,
       nativeAttachments: [
-        { kind: "image", mimeType: "image/png", bytes: imageBytes },
+        {
+          kind: "image",
+          name: "Bild.png",
+          mimeType: "image/png",
+          sizeBytes: imageBytes.byteLength,
+          bytes: imageBytes,
+        },
         { kind: "file", name: "Beleg.pdf", sizeBytes: fileBytes.byteLength, bytes: fileBytes },
       ],
     });
@@ -222,6 +228,115 @@ describe("Fred native WeKnora client", () => {
       file_name: "Beleg.pdf",
       file_size: fileBytes.byteLength,
     }]);
+  });
+
+  it("sends all images as attachment_uploads when more than five images are attached", async () => {
+    const streamFetch = vi.fn<typeof fetch>(async () => new Response("data: {}\n\n", { status: 200 }));
+    const signature = deriveFredSessionSignature(config, "session-123");
+    const images = Array.from({ length: 6 }, (_, index) => {
+      const bytes = new Uint8Array([index + 1, 2, 3]);
+      return {
+        kind: "image" as const,
+        name: `Bild-${index + 1}.png`,
+        mimeType: "image/png",
+        sizeBytes: bytes.byteLength,
+        bytes,
+      };
+    });
+
+    await openFredUpstreamStream({
+      session,
+      config,
+      upstreamConfig: {
+        agentId: "agent-123",
+        knowledgeBaseIds: [],
+        allowWebSearch: false,
+        allowFileUpload: true,
+        allowImageUpload: true,
+      },
+      upstreamSession: { id: "session-123", signature },
+      visitorId: "visitor-hash",
+      query: "Bitte prüfe die Bilder",
+      webSearchEnabled: false,
+      signal: new AbortController().signal,
+      fetchImpl: streamFetch,
+      nativeAttachments: images,
+    });
+
+    const body = JSON.parse(String(streamFetch.mock.calls[0][1]?.body));
+    expect(body).not.toHaveProperty("images");
+    expect(body.attachment_uploads).toEqual(images.map((image) => ({
+      data: Buffer.from(image.bytes).toString("base64"),
+      file_name: image.name,
+      file_size: image.sizeBytes,
+    })));
+  });
+
+  it("keeps up to five images in images and never exceeds 50 entries", async () => {
+    const streamFetch = vi.fn<typeof fetch>(async () => new Response("data: {}\n\n", { status: 200 }));
+    const signature = deriveFredSessionSignature(config, "session-123");
+    const attachments = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        kind: "image" as const,
+        name: `Bild-${index + 1}.png`,
+        mimeType: "image/png",
+        sizeBytes: 3,
+        bytes: new Uint8Array([index + 1, 2, 3]),
+      })),
+      ...Array.from({ length: 45 }, (_, index) => ({
+        kind: "file" as const,
+        name: `Beleg-${index + 1}.pdf`,
+        sizeBytes: 3,
+        bytes: new Uint8Array([index + 1, 2, 3]),
+      })),
+    ];
+
+    await openFredUpstreamStream({
+      session,
+      config,
+      upstreamConfig: {
+        agentId: "agent-123",
+        knowledgeBaseIds: [],
+        allowWebSearch: false,
+        allowFileUpload: true,
+        allowImageUpload: true,
+      },
+      upstreamSession: { id: "session-123", signature },
+      visitorId: "visitor-hash",
+      query: "Bitte prüfe alle Anhänge",
+      webSearchEnabled: false,
+      signal: new AbortController().signal,
+      fetchImpl: streamFetch,
+      nativeAttachments: attachments,
+    });
+
+    const body = JSON.parse(String(streamFetch.mock.calls[0][1]?.body));
+    expect(body.images).toHaveLength(5);
+    expect(body.attachment_uploads).toHaveLength(45);
+
+    const tooManyFetch = vi.fn<typeof fetch>(async () => new Response("data: {}\n\n", { status: 200 }));
+    await expect(openFredUpstreamStream({
+      session,
+      config,
+      upstreamConfig: {
+        agentId: "agent-123",
+        knowledgeBaseIds: [],
+        allowWebSearch: false,
+        allowFileUpload: true,
+        allowImageUpload: true,
+      },
+      upstreamSession: { id: "session-123", signature },
+      visitorId: "visitor-hash",
+      query: "Zu viele Anhänge",
+      webSearchEnabled: false,
+      signal: new AbortController().signal,
+      fetchImpl: tooManyFetch,
+      nativeAttachments: [
+        ...attachments,
+        { kind: "file", name: "Zu-viel.pdf", sizeBytes: 3, bytes: new Uint8Array([1, 2, 3]) },
+      ],
+    })).rejects.toMatchObject({ status: 400 });
+    expect(tooManyFetch).not.toHaveBeenCalled();
   });
 
   it("derives channel file upload and agent image upload flags separately", async () => {

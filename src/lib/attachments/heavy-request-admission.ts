@@ -1,6 +1,6 @@
 import { UserVisibleError } from "@/lib/errors";
 
-const DEFAULT_HEAVY_ATTACHMENT_CONCURRENCY = 1;
+export const DEFAULT_HEAVY_ATTACHMENT_CONCURRENCY = 4;
 const MAX_CONFIGURED_HEAVY_ATTACHMENT_CONCURRENCY = 8;
 
 export type HeavyAttachmentRequestLease = {

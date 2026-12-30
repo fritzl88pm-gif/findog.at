@@ -159,6 +159,53 @@ describe("parseBoundedMultipart", () => {
     ))).rejects.toMatchObject({ message: "aggregate too large", status: 413 });
   });
 
+  it("enforces the combined file count across different file fields", async () => {
+    const makeBytes = async (count: number) => {
+      const formData = new FormData();
+      formData.append("payload", "hello");
+      for (let index = 0; index < count; index += 1) {
+        const field = index % 2 === 0 ? "image" : "attachment";
+        formData.append(field, new File(["x"], `${field}-${index}`, { type: "image/png" }));
+      }
+      const request = new Request("https://findog.at/upload", { method: "POST", body: formData });
+      return {
+        contentType: request.headers.get("content-type") ?? "",
+        bytes: new Uint8Array(await request.arrayBuffer()),
+      };
+    };
+    const combinedOptions = (request: Request, contentType: string) => ({
+      ...options(request, contentType, { maxBytes: 4_096, maxFileBytes: 100 }),
+      maxTotalFiles: 3,
+      tooManyFilesMessage: "too many attachments total",
+      fileRules: {
+        image: {
+          maxCount: 3,
+          maxBytes: 100,
+          tooManyMessage: "too many images",
+          tooLargeMessage: "image too large",
+        },
+        attachment: {
+          maxCount: 3,
+          maxBytes: 100,
+          tooManyMessage: "too many attachments",
+          tooLargeMessage: "file too large",
+        },
+      },
+    });
+
+    const accepted = await makeBytes(3);
+    await expect(parseBoundedMultipart(combinedOptions(
+      streamedRequest(accepted.bytes, 17),
+      accepted.contentType,
+    ))).resolves.toMatchObject({ files: expect.any(Array) });
+
+    const rejected = await makeBytes(4);
+    await expect(parseBoundedMultipart(combinedOptions(
+      streamedRequest(rejected.bytes, 17),
+      rejected.contentType,
+    ))).rejects.toMatchObject({ message: "too many attachments total", status: 400 });
+  });
+
   it("rejects unknown parts and malformed multipart input", async () => {
     const unknownData = new FormData();
     unknownData.append("unknown", "value");

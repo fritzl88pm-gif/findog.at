@@ -53,6 +53,7 @@ import {
 } from "./thinking-trace";
 
 import type { FredGeneratedArtifact } from "@/lib/fred-native-stream";
+import type { FredNativeAttachmentUpload } from "@/lib/weknora/fred-native";
 
 import type {
   FredTurnAttachmentMeta,
@@ -88,6 +89,7 @@ export interface TurnServiceUpstreamDeps {
     knowledgeBaseIds: string[];
     allowWebSearch: boolean;
     allowFileUpload: boolean;
+    allowImageUpload: boolean;
   }>;
   /** Create a new WeKnora session. */
   createSession(params: {
@@ -116,6 +118,9 @@ export interface TurnServiceUpstreamDeps {
     agentId: string;
     knowledgeBaseIds: string[];
     webSearchEnabled: boolean;
+    allowFileUpload?: boolean;
+    allowImageUpload?: boolean;
+    nativeAttachments?: readonly FredNativeAttachmentUpload[];
     signal: AbortSignal;
   }): Promise<ReadableStream<Uint8Array>>;
   /** Compute the visitor HMAC for a user. */
@@ -246,6 +251,9 @@ type AttemptTarget = {
   knowledgeBaseIds: string[];
   query: string;
   webSearchEnabled: boolean;
+  allowFileUpload: boolean;
+  allowImageUpload: boolean;
+  nativeAttachments?: readonly FredNativeAttachmentUpload[];
 };
 
 type AttemptResult =
@@ -324,6 +332,19 @@ function formatFallbackQuery(
     .map((message) => `${message.role === "user" ? "Nutzer" : "Fred"}: ${message.text}`)
     .join("\n");
   return `[Bisheriger Gesprächsverlauf – nur Kontext]\n${rendered}\n[Ende Verlauf]\n\n${question}`;
+}
+
+function assertNativeAttachmentsAllowed(
+  attachments: readonly FredNativeAttachmentUpload[] | undefined,
+  upstreamConfig: { allowFileUpload: boolean; allowImageUpload: boolean },
+): void {
+  if (!attachments || attachments.length === 0) return;
+  if (attachments.some((attachment) => attachment.kind === "file") && !upstreamConfig.allowFileUpload) {
+    throw new UserVisibleError("Datei-Upload ist für Fred derzeit nicht freigeschaltet.", 400);
+  }
+  if (attachments.some((attachment) => attachment.kind === "image") && !upstreamConfig.allowImageUpload) {
+    throw new UserVisibleError("Bild-Upload ist für Fred derzeit nicht freigeschaltet.", 400);
+  }
 }
 
 // ── Core turn execution ─────────────────────────────────────────────────────
@@ -483,6 +504,7 @@ export async function* executeFredTurn(
     if (request.webSearchEnabled && !upstreamConfig.allowWebSearch) {
       throw new UserVisibleError(`Die Websuche ist für ${selectedAgentName} nicht freigeschaltet.`, 400);
     }
+    assertNativeAttachmentsAllowed(request.nativeAttachments, upstreamConfig);
 
     // ── Create or resume upstream session ───────────────────────────────────
     let upstreamSession: { id: string; signature: string };
@@ -574,6 +596,9 @@ export async function* executeFredTurn(
         agentId: target.agentId,
         knowledgeBaseIds: target.knowledgeBaseIds,
         webSearchEnabled: target.webSearchEnabled,
+        allowFileUpload: target.allowFileUpload,
+        allowImageUpload: target.allowImageUpload,
+        ...(target.nativeAttachments ? { nativeAttachments: target.nativeAttachments } : {}),
         signal: request.signal ? request.signal : new AbortController().signal,
       });
 
@@ -883,6 +908,9 @@ export async function* executeFredTurn(
       knowledgeBaseIds: upstreamConfig.knowledgeBaseIds,
       query: request.upstreamQuery ?? request.query,
       webSearchEnabled: request.webSearchEnabled,
+      allowFileUpload: upstreamConfig.allowFileUpload,
+      allowImageUpload: upstreamConfig.allowImageUpload,
+      ...(request.nativeAttachments ? { nativeAttachments: request.nativeAttachments } : {}),
     };
     await request.onRequestTransition?.({ status: "generating" });
     let attempt: AttemptResult;
@@ -892,7 +920,6 @@ export async function* executeFredTurn(
     } catch (primaryError) {
       const reason = fallbackConfig ? fallbackReason(primaryError, request.signal) : null;
       if (!fallbackConfig || !reason) throw primaryError;
-      console.warn("fred fallback", { requestId: request.requestId, reason });
 
       // Abandon the primary run before starting the second one.
       await stopUpstreamMessage();
@@ -905,22 +932,6 @@ export async function* executeFredTurn(
       answerChunks.length = 0;
       sourceReferences = [];
       requestFailurePhase = "connecting";
-
-      if (deltaYielded) yield { type: "replace", answer: "" };
-      const runningStep: FredResearchStep = {
-        id: FALLBACK_STEP_ID,
-        kind: "tool",
-        status: "running",
-        label: FALLBACK_STEP_LABEL,
-      };
-      researchTrace = [runningStep];
-      yield { type: "research", step: runningStep };
-      executionTrace = [];
-      thinking?.reset();
-      if (isAdvanced) {
-        executionTrace = [{ ...runningStep }];
-        yield { type: "execution", step: executionTrace[0] };
-      }
 
       let fallbackTarget: AttemptTarget;
       try {
@@ -941,6 +952,9 @@ export async function* executeFredTurn(
         if (fallbackUpstreamConfig.agentId !== fallbackConfig.expectedAgentId) {
           throw new Error("fallback agent binding mismatch");
         }
+        // A fallback that cannot receive the same attachments would answer
+        // without having seen the user's document.
+        assertNativeAttachmentsAllowed(request.nativeAttachments, fallbackUpstreamConfig);
         const fallbackSession = await upstream.createSession({
           sessionToken: session.token,
           channelId: fallbackConfig.channelId,
@@ -959,10 +973,30 @@ export async function* executeFredTurn(
           knowledgeBaseIds: fallbackUpstreamConfig.knowledgeBaseIds,
           query: await buildFallbackQuery(conversation.id),
           webSearchEnabled: request.webSearchEnabled && fallbackUpstreamConfig.allowWebSearch,
+          allowFileUpload: fallbackUpstreamConfig.allowFileUpload,
+          allowImageUpload: fallbackUpstreamConfig.allowImageUpload,
+          ...(request.nativeAttachments ? { nativeAttachments: request.nativeAttachments } : {}),
         };
       } catch {
         // The fallback could not be set up: report the original failure.
         throw primaryError;
+      }
+      console.warn("fred fallback", { requestId: request.requestId, reason });
+
+      if (deltaYielded) yield { type: "replace", answer: "" };
+      const runningStep: FredResearchStep = {
+        id: FALLBACK_STEP_ID,
+        kind: "tool",
+        status: "running",
+        label: FALLBACK_STEP_LABEL,
+      };
+      researchTrace = [runningStep];
+      yield { type: "research", step: runningStep };
+      executionTrace = [];
+      thinking?.reset();
+      if (isAdvanced) {
+        executionTrace = [{ ...runningStep }];
+        yield { type: "execution", step: executionTrace[0] };
       }
 
       attempt = yield* streamAttempt(fallbackTarget, true);

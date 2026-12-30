@@ -848,6 +848,170 @@ describe("POST /api/fred/chat", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("emits bounded attachment heartbeats while waiting for native WeKnora processing", async () => {
+    vi.mocked(authenticateSupabaseRequest).mockResolvedValue({
+      id: "40404040-4040-4040-8040-404040404001",
+    });
+    vi.useFakeTimers();
+    const rpc = rpcForTurn();
+    vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc } as never);
+    vi.mocked(getScanningSettings).mockResolvedValue({
+      documentPipeline: "mineru_with_omniroute_luna_fallback",
+      fredAttachmentMode: "weknora_native",
+      scanningProvider: "omniroute_luna",
+      modelId: "model/x",
+      prompt: "prompt",
+      updatedAt: "2026-07-19T10:00:00.000Z",
+      updatedBy: userId,
+    });
+    let resolveUpstream!: (response: Response) => void;
+    vi.mocked(openFredUpstreamStream).mockReturnValueOnce(new Promise((resolve) => {
+      resolveUpstream = resolve;
+    }));
+
+    const response = await POST(multipartRequest({ query: "Bitte prüfen", attachment: pdfFile() }));
+    const reader = response.body!.getReader();
+    const events = [await nextEvent(reader)];
+    await vi.advanceTimersByTimeAsync(15_000);
+    events.push(await nextEvent(reader));
+    resolveUpstream(upstreamStream());
+    while (true) {
+      const event = await nextEvent(reader);
+      if (!event) break;
+      events.push(event);
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(events.filter((event) => event?.type === "status" && event.label === "Dokumente werden analysiert …"))
+      .toHaveLength(2);
+    expect(events).toContainEqual({ type: "status_clear" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rejects a mixed 51-attachment question and accepts 50 attachments", async () => {
+    vi.mocked(authenticateSupabaseRequest).mockResolvedValue({
+      id: "40404040-4040-4040-8040-404040404002",
+    });
+    const rpc = rpcForTurn();
+    vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc } as never);
+    const buildRequest = (count: number) => {
+      const formData = new FormData();
+      formData.append("payload", JSON.stringify({ query: "Viele Anhänge" }));
+      for (let index = 0; index < count; index += 1) {
+        if (index % 2 === 0) {
+          formData.append("attachment", pdfFile(`beleg-${index}.pdf`), `beleg-${index}.pdf`);
+        } else {
+          formData.append("image", pngFile(`bild-${index}.png`), `bild-${index}.png`);
+        }
+      }
+      return new Request("https://findog.at/api/fred/chat", {
+        method: "POST",
+        headers: { Authorization: "Bearer access-token", "Sec-Fetch-Site": "same-origin" },
+        body: formData,
+      });
+    };
+
+    const accepted = await POST(buildRequest(50));
+    await accepted.text();
+    expect(accepted.status).toBe(200);
+
+    const rejected = await POST(buildRequest(51));
+    expect(rejected.status).toBe(400);
+    await expect(rejected.json()).resolves.toEqual({
+      error: "Bitte maximal 50 Anhänge pro Anfrage hochladen.",
+    });
+  });
+
+  it("releases the heavy slot and drops raw bytes as soon as preprocessing finishes", async () => {
+    vi.mocked(authenticateSupabaseRequest).mockResolvedValue({
+      id: "40404040-4040-4040-8040-404040404003",
+    });
+    const rpc = rpcForTurn();
+    vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc } as never);
+    const release = vi.fn();
+    vi.mocked(acquireHeavyAttachmentRequest).mockReturnValueOnce({ release });
+    let capturedAttachments: Array<{ bytes: Uint8Array }> = [];
+    vi.mocked(buildAttachmentContext).mockImplementationOnce((question, attachments) => {
+      capturedAttachments = attachments as Array<{ bytes: Uint8Array }>;
+      return new Promise((resolve) => {
+        queueMicrotask(() => resolve(`${question}\n\nEXTRACTED`));
+      });
+    });
+
+    const response = await POST(multipartRequest({ query: "Bitte prüfen", attachment: pdfFile() }));
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    expect(capturedAttachments[0]?.bytes.byteLength).toBe(0);
+    await response.text();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the heavy slot and drops raw bytes as soon as the native stream is opened", async () => {
+    vi.mocked(authenticateSupabaseRequest).mockResolvedValue({
+      id: "40404040-4040-4040-8040-404040404004",
+    });
+    const rpc = rpcForTurn();
+    vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc } as never);
+    vi.mocked(getScanningSettings).mockResolvedValue({
+      documentPipeline: "mineru_with_omniroute_luna_fallback",
+      fredAttachmentMode: "weknora_native",
+      scanningProvider: "omniroute_luna",
+      modelId: "model/x",
+      prompt: "prompt",
+      updatedAt: "2026-07-19T10:00:00.000Z",
+      updatedBy: userId,
+    });
+    const release = vi.fn();
+    vi.mocked(acquireHeavyAttachmentRequest).mockReturnValueOnce({ release });
+    let capturedAttachments: Array<{ bytes: Uint8Array }> = [];
+    let resolveUpstream!: (response: Response) => void;
+    vi.mocked(openFredUpstreamStream).mockImplementationOnce((options) => {
+      capturedAttachments = [...(options.nativeAttachments ?? [])] as Array<{ bytes: Uint8Array }>;
+      return new Promise((resolve) => {
+        resolveUpstream = resolve;
+      });
+    });
+
+    const response = await POST(multipartRequest({ query: "Bitte prüfen", attachment: pdfFile() }));
+    await vi.waitFor(() => expect(openFredUpstreamStream).toHaveBeenCalledOnce());
+    expect(release).not.toHaveBeenCalled();
+    resolveUpstream(upstreamStream());
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    expect(capturedAttachments[0]?.bytes.byteLength).toBe(0);
+    await response.text();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the heavy slot exactly once on preprocessing failure and client abort", async () => {
+    vi.mocked(authenticateSupabaseRequest).mockResolvedValue({
+      id: "40404040-4040-4040-8040-404040404005",
+    });
+    vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc: rpcForTurn() } as never);
+    const releaseError = vi.fn();
+    vi.mocked(acquireHeavyAttachmentRequest).mockReturnValueOnce({ release: releaseError });
+    vi.mocked(buildAttachmentContext).mockRejectedValueOnce(new Error("provider failed"));
+    const failed = await POST(multipartRequest({ query: "Prüfen", attachment: pdfFile() }));
+    await failed.text();
+    expect(releaseError).toHaveBeenCalledTimes(1);
+
+    const releaseAbort = vi.fn();
+    vi.mocked(acquireHeavyAttachmentRequest).mockReturnValueOnce({ release: releaseAbort });
+    let resolveContext!: (value: string) => void;
+    vi.mocked(buildAttachmentContext).mockReturnValueOnce(new Promise((resolve) => {
+      resolveContext = resolve;
+    }));
+    const abort = new AbortController();
+    const aborted = await POST(multipartRequest({
+      query: "Abbruch",
+      attachment: pdfFile(),
+      signal: abort.signal,
+    }));
+    abort.abort("client-gone");
+    await vi.waitFor(() => expect(releaseAbort).toHaveBeenCalledTimes(1));
+    resolveContext("Abbruch\n\nEXTRACTED");
+    await aborted.text();
+    expect(releaseAbort).toHaveBeenCalledTimes(1);
+  });
+
   it("preprocesses valid attachments locally and sends only the combined query upstream", async () => {
     const rpc = rpcForTurn();
     vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc } as never);
@@ -1014,7 +1178,7 @@ describe("POST /api/fred/chat", () => {
     });
     vi.mocked(assertFredNativeAttachmentTotalSize).mockImplementation(() => {
       throw new UserVisibleError(
-        "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
+        "Die Fred-Anhänge sind zusammen zu groß (maximal 35 MB). Bitte reduziere die Gesamtgröße.",
         413,
       );
     });
@@ -1026,7 +1190,7 @@ describe("POST /api/fred/chat", () => {
 
     expect(response.status).toBe(413);
     await expect(response.json()).resolves.toEqual({
-      error: "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
+      error: "Die Fred-Anhänge sind zusammen zu groß (maximal 35 MB). Bitte reduziere die Gesamtgröße.",
     });
     expect(assertFredNativeAttachmentTotalSize).toHaveBeenCalledTimes(1);
     expect(vi.mocked(assertFredNativeAttachmentTotalSize).mock.calls[0][0])
@@ -1074,7 +1238,7 @@ describe("POST /api/fred/chat", () => {
 
     expect(response.status).toBe(413);
     await expect(response.json()).resolves.toEqual({
-      error: "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
+      error: "Die Fred-Anhänge sind zusammen zu groß (maximal 35 MB). Bitte reduziere die Gesamtgröße.",
     });
     expect(mockCreateFredRequestReceipt).not.toHaveBeenCalled();
     expect(assertFredNativeAttachmentTotalSize).not.toHaveBeenCalled();
@@ -1128,7 +1292,7 @@ describe("POST /api/fred/chat", () => {
     vi.mocked(getSupabaseServerClient).mockReturnValue({ rpc } as never);
     vi.mocked(assertFredNativeAttachmentTotalSize).mockImplementation(() => {
       throw new UserVisibleError(
-        "Die Fred-Anhänge sind zusammen zu groß. Bitte reduziere die Gesamtgröße.",
+        "Die Fred-Anhänge sind zusammen zu groß (maximal 35 MB). Bitte reduziere die Gesamtgröße.",
         413,
       );
     });

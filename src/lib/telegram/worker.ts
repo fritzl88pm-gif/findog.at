@@ -25,6 +25,7 @@ import type { EncryptionAad } from "./credentials";
 import type { TelegramUpdate } from "./types";
 import type { FredTurnAttachmentMeta, FredTurnEvent, FredTurnRequest, FredTurnResult } from "../fred/turn-types";
 import type { FredGeneratedArtifact } from "../fred-native-stream";
+import type { FredNativeAttachmentUpload } from "../weknora/fred-native";
 import type {
   FredRequestFailurePhase,
   FredOptionalReceiptTransition,
@@ -114,6 +115,8 @@ export interface WorkerStorage {
 export interface AttachmentPreprocessResult {
   upstreamQuery: string;
   metadata: FredTurnAttachmentMeta;
+  nativeAttachments?: FredNativeAttachmentUpload[];
+  nativeAttachment?: FredNativeAttachmentUpload;
 }
 
 export type AttachmentPreprocessor = (
@@ -988,6 +991,8 @@ async function handleAttachmentTurn(
         throw new Error("Attachment preprocessing returned no result");
       }
 
+      const nativeAttachments = preprocessResult.nativeAttachments
+        ?? (preprocessResult.nativeAttachment ? [preprocessResult.nativeAttachment] : undefined);
       return handleFredTurn(
         config,
         botApi,
@@ -1001,6 +1006,8 @@ async function handleAttachmentTurn(
         preprocessResult.upstreamQuery,
         [preprocessResult.metadata],
         receipt,
+        undefined,
+        nativeAttachments,
       );
     },
   );
@@ -1020,6 +1027,7 @@ async function handleFredTurn(
   attachments?: FredTurnAttachmentMeta[],
   receipt?: FredRequestReceipt,
   resumeSnapshot?: FredRequestResume,
+  nativeAttachments?: FredNativeAttachmentUpload[],
 ): Promise<ProcessedUpdateResult> {
   const { rpc, storage } = config;
   const resume = receipt
@@ -1096,6 +1104,7 @@ async function handleFredTurn(
     query: text,
     ...(upstreamQuery ? { upstreamQuery } : {}),
     ...(attachments ? { attachments } : {}),
+    ...(nativeAttachments ? { nativeAttachments } : {}),
     origin: "telegram",
     telegramIntegrationId: integration.id,
     requestId: receipt?.requestId,

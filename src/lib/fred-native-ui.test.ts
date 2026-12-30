@@ -39,6 +39,10 @@ const attachmentValidationSource = readFileSync(
   fileURLToPath(new URL("./attachments/validation.ts", import.meta.url)),
   "utf8",
 );
+const attachmentLimitsSource = readFileSync(
+  fileURLToPath(new URL("./attachments/limits.ts", import.meta.url)),
+  "utf8",
+);
 const cssSource = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");
 const nextConfigSource = readFileSync(fileURLToPath(new URL("../../next.config.ts", import.meta.url)), "utf8");
 
@@ -151,8 +155,8 @@ describe("Fred native Findog UI", () => {
     expect(viewSource).toContain("{capabilities.fileUpload ? (");
     expect(viewSource).toContain("if (!capabilities.imageUpload)");
     expect(viewSource).toContain("Bild-Uploads sind derzeit nicht verfügbar.");
-    expect(viewSource).toContain("max. {MAX_IMAGE_UPLOADS} · je 10 MB");
-    expect(viewSource).toContain("max. {MAX_FILE_UPLOADS} · je 20 MB");
+    expect(viewSource).toContain("max. {MAX_ATTACHMENTS} Anhänge · je 10 MB");
+    expect(viewSource).toContain("max. {MAX_ATTACHMENTS} Anhänge · je 20 MB");
     expect(viewSource).toContain('className="fred-quick-icon"');
     expect(viewSource).toContain('className="fred-web-search-icon"');
     expect(viewSource).toContain('fetch("/api/fred/chat"');
@@ -315,10 +319,32 @@ describe("Fred native Findog UI", () => {
     expect(viewSource).toContain('formData.append("image"');
     expect(viewSource).toContain('formData.append("attachment"');
     expect(viewSource).toContain("webSearchEnabled");
-    expect(attachmentValidationSource).toContain("MAX_IMAGE_UPLOADS = 5");
-    expect(attachmentValidationSource).toContain("MAX_FILE_UPLOADS = 10");
+    expect(attachmentLimitsSource).toContain("MAX_ATTACHMENTS = 50");
+    expect(attachmentLimitsSource).toContain("MAX_IMAGE_BYTES = 10 * 1024 * 1024");
+    expect(attachmentLimitsSource).toContain("MAX_FILE_BYTES = 20 * 1024 * 1024");
+    expect(attachmentValidationSource).not.toContain("MAX_IMAGE_UPLOADS");
+    expect(attachmentValidationSource).not.toContain("MAX_FILE_UPLOADS");
+    expect(viewSource).toContain("MAX_ATTACHMENTS");
+    expect(viewSource).toContain("Bitte maximal ${MAX_ATTACHMENTS} Anhänge pro Anfrage auswählen.");
+    expect(routeSource).toContain("maxTotalFiles: MAX_ATTACHMENTS");
     expect(routeSource).toContain('rpc("record_fred_native_event"');
     expect(pageSource).toContain("normalizeFredAttachments");
+    expect(pageSource).toContain("MAX_ATTACHMENTS");
+    expect(pageSource).toContain("parseStoredFredResearchTrace(item.researchTrace)");
+    expect(pageSource).toContain("sanitizeStoredExecutionTrace(item.executionTrace)");
+    expect(pageSource).toContain("parseStoredFredSources(item.sourceReferences)");
+  });
+
+  it("keeps 50 attachments usable with bounded scrolling and keeps the draft on failed sends", () => {
+    expect(viewSource).toContain("attachmentSelectionError");
+    expect(viewSource).toContain("attachmentMode === \"weknora_native\"");
+    expect(viewSource).toContain("FRED_NATIVE_ATTACHMENT_TOO_LARGE_MESSAGE");
+    expect(cssSource).toMatch(/\.attachment-chips \{[\s\S]*?max-height: 120px;[\s\S]*?overflow-y: auto;/u);
+    expect(cssSource).toMatch(/\.fred-native-message-options \{[\s\S]*?max-height: 132px;[\s\S]*?overflow-y: auto;/u);
+    expect(viewSource).toContain("const restoreDraft = options.clearDraft && !receivedConversation && sameConversation;");
+    expect(viewSource).toContain("setComposer((current) => current === \"\" ? query : current)");
+    expect(viewSource).toContain("setMessages(messagesBeforeQuery)");
+    expect(viewSource).toContain("conversationGenerationRef.current === requestConversationGeneration");
   });
 
   it("keeps WeKnora credentials server-side and tightens framing policy", () => {

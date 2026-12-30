@@ -116,6 +116,7 @@ describe("GET /api/fred/capabilities", () => {
       fileUpload: true,
       imageUpload: true,
       quickFred: false,
+      attachmentMode: "findog_preprocess",
     });
     expect(authenticateSupabaseRequest).toHaveBeenCalledWith(request, expect.anything());
   });
@@ -180,6 +181,7 @@ describe("GET /api/fred/capabilities", () => {
       fileUpload: true,
       imageUpload: false,
       quickFred: false,
+      attachmentMode: "weknora_native",
     });
   });
 
@@ -208,6 +210,7 @@ describe("GET /api/fred/capabilities", () => {
       fileUpload: false,
       imageUpload: false,
       quickFred: false,
+      attachmentMode: "weknora_native",
     });
   });
 
@@ -228,6 +231,7 @@ describe("GET /api/fred/capabilities", () => {
       fileUpload: true,
       imageUpload: true,
       quickFred: false,
+      attachmentMode: "findog_preprocess",
     });
   });
 
@@ -372,6 +376,7 @@ describe("GET /api/fred/capabilities", () => {
       fileUpload: true,
       imageUpload: true,
       quickFred: false,
+      attachmentMode: "weknora_native",
     });
     expect(mintFredEmbedSession).not.toHaveBeenCalled();
     expect(fetchFredUpstreamConfig).not.toHaveBeenCalled();

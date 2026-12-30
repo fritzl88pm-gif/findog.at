@@ -108,6 +108,17 @@ import TelegramSettings, {
 } from "@/components/telegram-settings";
 import { parseStoredFredArtifacts, type FredGeneratedArtifact } from "@/lib/fred-native-stream";
 import { parseCitedSources } from "@/lib/fred/citations";
+import { MAX_ATTACHMENTS } from "@/lib/attachments/limits";
+import {
+  parseStoredFredResearchTrace,
+  parseStoredFredSources,
+  type FredResearchStep,
+  type FredSourceReference,
+} from "@/lib/weknora/fred-research";
+import {
+  sanitizeStoredExecutionTrace,
+  type FredExecutionStep,
+} from "@/lib/fred/execution-trace";
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -117,6 +128,9 @@ type ChatMessage = {
   attachments?: FredNativeAttachment[];
   artifacts?: FredGeneratedArtifact[];
   webSearchEnabled?: boolean;
+  researchTrace?: FredResearchStep[];
+  executionTrace?: FredExecutionStep[];
+  sourceReferences?: FredSourceReference[];
 };
 
 type ConversationSummary = {
@@ -288,7 +302,7 @@ function normalizeConversationSummaries(value: unknown): ConversationSummary[] {
 }
 
 function normalizeFredAttachments(value: unknown): FredNativeAttachment[] {
-  if (!Array.isArray(value) || value.length > 10) return [];
+  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS) return [];
   return value.flatMap((candidate): FredNativeAttachment[] => {
     if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return [];
     const item = candidate as Record<string, unknown>;
@@ -329,8 +343,13 @@ function normalizeFredMessages(value: unknown): ChatMessage[] {
       createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
       agentKey: isFredAgentKey(item.agentKey) ? item.agentKey : "fred",
       ...(attachments.length ? { attachments } : {}),
-      ...(item.role === "assistant" ? { artifacts: parseStoredFredArtifacts(item.artifacts) } : {}),
-      ...(item.role === "assistant" ? { citedSources: parseCitedSources(item.citedSources) } : {}),
+      ...(item.role === "assistant" ? {
+        artifacts: parseStoredFredArtifacts(item.artifacts),
+        researchTrace: parseStoredFredResearchTrace(item.researchTrace),
+        executionTrace: sanitizeStoredExecutionTrace(item.executionTrace),
+        sourceReferences: parseStoredFredSources(item.sourceReferences),
+        citedSources: parseCitedSources(item.citedSources),
+      } : {}),
       ...(item.role === "user" && item.webSearchEnabled === true
         ? { webSearchEnabled: true }
         : {}),

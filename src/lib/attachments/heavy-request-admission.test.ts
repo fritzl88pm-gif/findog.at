@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { HeavyAttachmentRequestAdmission } from "./heavy-request-admission";
+import {
+  DEFAULT_HEAVY_ATTACHMENT_CONCURRENCY,
+  HeavyAttachmentRequestAdmission,
+} from "./heavy-request-admission";
 
 describe("HeavyAttachmentRequestAdmission", () => {
+  it("defaults to four concurrent heavy attachment requests", () => {
+    expect(DEFAULT_HEAVY_ATTACHMENT_CONCURRENCY).toBe(4);
+  });
+
   it("caps concurrent work and immediately reuses a released slot", () => {
     const admission = new HeavyAttachmentRequestAdmission(2);
     const first = admission.tryAcquire();
